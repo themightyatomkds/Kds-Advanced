@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Kerrydale Street themes
 // @namespace    kds-themes
-// @version      3.42
+// @version      3.43
 // @description  Themes, taskbar, filters and scoreboard for Kerrydale Street
 // @match        https://kerrydalestreet.co.uk/*
 // @match        https://www.kerrydalestreet.co.uk/*
@@ -6328,11 +6328,12 @@ function formMonths(league, ids) {
 }
 // (3.06) the table as it stands: games on now from ESPN's day scoreboard (espnDay, asked again after 50s) added to each
 // team's line (P W D L GD Pts), rows put in order again (points, goal difference, then the old place) and the zones kept by
-// place; r.was = the place before, r.live = {us, them, opp, clock, ft}. Not for the BBC's tables. null: nothing on.
+// place; r.was = the place before, r.live = {us, them, opp, clock, ft}. The BBC's tables: tableLiveBbc. null: nothing on.
 // (3.36) A game that's over counts until ESPN's own table has it (some minutes later; going by the clock, the points dropped back to
 // those from before the game in between): it has once a team has played more there than after its game before this one (tableForm).
 async function tableLive(t, again) {
-  if (!t || tableBbc[t.league] || spoilOn()) return null;
+  if (t && tableBbc[t.league]) return tableLiveBbc(t);
+  if (!t || spoilOn()) return null;
   const evs = (await tableDay(t.league)).filter(e => /^(in|post)$/.test(e.state) && !evOff(e));
   if (!evs.length) return null;
   const n = x => parseInt(x) || 0, gp = {};
@@ -6377,6 +6378,59 @@ async function tableLive(t, again) {
     return Object.assign({}, g, { rows });
   });
   return on + ft ? Object.assign({}, t, { groups, live: on / 2, ft: ft / 2 }) : null;
+}
+// (3.43) League One and Two: the BBC's own table has the games that are on in it from the first minute, so only the scores beside the names and the
+// arrows (the places without those games) are worked out here. The league's games of the day (~2KB gzipped) and the table are asked for again
+// every minute while one is on, about to start or just over, else the games every ten minutes.
+const bbcLook = {};   // league: {at, day, evs}
+const bbcHot = e => { const gone = Date.now() - e.start;
+  return !evOff(e) && (e.state === 'in' || (e.state === 'pre' ? gone > -6e4 && gone < 4 * 36e5 : gone < 150 * 6e4)); };
+async function tableLiveBbc(t) {
+  const day = calYmd(Date.now()), was = bbcLook[t.league];
+  let look = was;
+  if (!was || was.day !== day || Date.now() - was.at > (was.evs.some(bbcHot) ? 50e3 : 10 * 6e4)) {
+    look = bbcLook[t.league] = { at: Date.now(), day, evs: await scoreDay('bbc2|' + t.league + '|' + day,
+      bbcUrl('tournament:' + tableBbc[t.league], day, day), d => bbcEvents(d).map(bbcEvent)) };
+  }
+  if (look.evs.some(bbcHot)) t = await tableGet(t.league, 55e3) || t;
+  const live = {}, n = x => parseInt(x) || 0;
+  look.evs.filter(e => e.state === 'in').forEach(e => { const [a, b] = e.teams;
+    [[a, b], [b, a]].forEach(([u, o]) => { live[u.names[0]] = { us: n(u.score), them: n(o.score), opp: o.names[0] || '', clock: e.detail || e.clock || '', ft: false,
+      has: t.at > e.start + 3 * 6e4 }; }); });
+  let on = 0;
+  const groups = t.groups.map(g => {
+    if (!g.rows.some(r => live[r.name])) return g;
+    const before = g.rows.map(r => { const L = live[r.name], x = L && L.has ? L : null;
+      return { r, pts: n(r.pts) - (!x ? 0 : x.us > x.them ? 3 : x.us === x.them ? 1 : 0), gd: n(r.gd) - (x ? x.us - x.them : 0) }; })
+      .sort((a, b) => b.pts - a.pts || b.gd - a.gd || a.r.rank - b.r.rank).map(x => x.r);
+    return Object.assign({}, g, { rows: g.rows.map(r => { if (live[r.name]) on++;
+      return Object.assign({}, r, { was: before.indexOf(r) + 1 }, live[r.name] ? { live: live[r.name] } : {}); }) });
+  });
+  return Object.assign({}, t, { groups }, on ? { live: on / 2 } : {});
+}
+// (3.43) a League One / Two club's games in every competition from its own address at the BBC, a month at a time: this one and the next, then further
+// back and on until there are five results and three games to come. Kept 10 minutes in sessionStorage kdsBbcTeams (the newest 12 clubs), a minute
+// while they're playing. null: the BBC didn't answer
+async function bbcClub(urn, league) {
+  const kept = JSON.parse(sessionStorage.getItem('kdsBbcTeams') || '{}')[urn];
+  if (kept && Date.now() - kept.at < (kept.g.some(g => g.timeValid && bbcHot(g)) ? 50e3 : 10 * 6e4)) return kept.g;
+  const [y, m] = [calYmd(Date.now()).slice(0, 4), calYmd(Date.now()).slice(4, 6)].map(Number), by = {};
+  let bad = 0;
+  const ask = i => { const a = new Date(Date.UTC(y, m - 1 + i, 1)), z = new Date(Date.UTC(y, m + i, 0)), ymd = d => d.toISOString().slice(0, 10).replace(/-/g, '');
+    return fetch(bbcUrl(urn, ymd(a), ymd(z))).then(r => r.ok ? r.json() : null).then(d => {
+      if (!d || !d.eventGroups) { bad++; return; }
+      bbcEvents(d).map(e => bbcGame(e, [x => (x.urn || '').endsWith(':' + urn)], league)).forEach(g => { if (g) by[g.id] = g; });
+    }).catch(() => { bad++; }); };
+  await Promise.all([ask(0), ask(1)]);
+  const all = () => Object.values(by), short = back => back ? all().filter(g => g.state === 'post').length < 5 : all().filter(g => g.state === 'pre' && g.start > Date.now()).length < 3;
+  for (let i = 1; i < 4 && !bad && (short(true) || short(false)); i++) await Promise.all([short(true) && ask(-i), short(false) && ask(i + 1)]);
+  if (bad) return kept ? kept.g : null;
+  try {
+    const now = JSON.parse(sessionStorage.getItem('kdsBbcTeams') || '{}');
+    now[urn] = { at: Date.now(), g: all().map(({ ev, ...g }) => g) };
+    sessionStorage.setItem('kdsBbcTeams', JSON.stringify(Object.fromEntries(Object.entries(now).sort((a, b) => b[1].at - a[1].at).slice(0, 12))));
+  } catch (e) { /* full: not kept */ }
+  return all();
 }
 // (3.06) a league's top scorers and assists from ESPN (.../<league>/statistics: stats[] goalsLeaders / assistsLeaders, 50 each,
 // athlete {id, displayName, team, statistics appearances / totalGoals / goalAssists}; ~25KB gzipped), the top 10 of each kept
@@ -7304,19 +7358,19 @@ function openTable() {
     cell.innerHTML = '<div class="det"><div class="none">Loading…</div></div>';
     const box = cell.firstChild;
     if (spoilOn() && celticRow([r])) { box.innerHTML = '<div class="none">Hidden in spoiler mode.</div>'; return; }
-    // League One / Two (the BBC's tables): ESPN has only their cup games, so the BBC's league form alone
-    const id = /^bbc:/.test(r.id) ? '' : r.id;
-    const [res, fx] = id ? await Promise.all([celticSched('res', false, id), celticSched('fx', false, id)]) : [null, null];
+    // League One / Two (the BBC's tables): ESPN has only their cup games, so everything from the BBC (3.43)
+    const id = /^bbc:/.test(r.id) ? '' : r.id, club = id ? null : await bbcClub((r.id.match(/team:[\w-]+$/) || [''])[0], league);
+    const [res, fx] = id ? await Promise.all([celticSched('res', false, id), celticSched('fx', false, id)]) : [{ games: club || [] }, null];
     const games = [...((res || {}).games || []), ...((fx || {}).games || [])].filter((g, k, a) => a.findIndex(x => x.id === g.id) === k)
-      .filter(g => !spoilOn() || String(g.oppId) !== '256' || g.start > Date.now());   // ((3.40) theirs against Celtic gave the score away)
-    await schedNow(games, r.name);
+      .filter(g => !spoilOn() || (String(g.oppId) !== '256' && !/:celtic$/.test(g.oppUrn || '')) || g.start > Date.now());   // ((3.40) theirs against Celtic gave the score away)
+    if (id) await schedNow(games, r.name);
     const where = g => g.neutral ? ' (N)' : g.home ? ' (H)' : ' (A)';
     const row = (g, mark, cls, score) => { const w = celticWhen(g.start);
       return `<div class="g"><span class="r ${cls}">${mark}</span><span class="dt">${moreEsc(w.wd + ' ' + w.day + ' ' + w.mon)}</span>` +
-        `<span class="op">${moreEsc(swapText(g.opp))}${where(g)}<i>${moreEsc(g.comp)}</i></span><span class="sc">${moreEsc(score)}</span></div>`; };
+        `<span class="op">${moreEsc(swapText(g.opp))}${where(g)}<i>${moreEsc(g.comp.replace(/^Scottish (?=League )/, '') + (id || !/^pens \d/i.test(g.detail) ? '' : ' · ' + g.detail.toLowerCase()))}</i></span><span class="sc">${moreEsc(score)}</span></div>`; };
     const on = games.filter(g => g.state === 'in');
     const done = games.filter(g => g.state === 'post' && g.us !== '').sort((a, b) => b.start - a.start).slice(0, 5);
-    const next = games.filter(g => g.state === 'pre' && g.start > Date.now() - 3 * 36e5).sort((a, b) => a.start - b.start).slice(0, 3);
+    const next = games.filter(g => g.state === 'pre' && g.start > Date.now() - 3 * 36e5 && (id || g.detail !== 'Postponed')).sort((a, b) => a.start - b.start).slice(0, 3);
     let html = '';
     const r0 = S && S.t0.groups.flatMap(g => g.rows).find(x => x.id === r.id);
     const pc = r0 && tablePace(S.t0, r0);
@@ -7324,11 +7378,14 @@ function openTable() {
     if (on.length) html += '<h5>On now</h5>' + on.map(g => row(g, '●', 'on', (g.us === '' ? '' : g.us + '-' + g.them) + (g.clock ? ' ' + g.clock : ''))).join('');
     if (done.length) html += '<h5>Last ' + done.length + '</h5>' + done.map(g => { const r2 = celticWdl(g); return row(g, r2, r2, g.us + '-' + g.them); }).join('');
     else if (form && (form[r.id] || []).length) html += '<h5>League form, oldest first</h5><div class="fo">' + form[r.id].map(f => `<i class="${f[0]}">${f[0]}</i>`).join('') +
-      '</div>' + (id ? '' : '<div class="none">Their results and fixtures aren\'t in ESPN\'s data for this league.</div>');
+      '</div>' + (id || club ? '' : '<div class="none">Their results and fixtures couldn\'t be loaded. Try again in a minute.</div>');
     if (next.length) html += '<h5>Next</h5>' + next.map(g => row(g, '', '', g.timeValid ? celticWhen(g.start).time : 'TBC')).join('');
     if (!html) html = '<div class="none">' + (id ? 'No games found.' : 'No results or fixtures for this team.') + '</div>';
     if (cell.firstChild === box) box.innerHTML = html;
   };
+  // (3.43) a BBC table looked at again: drawn only if something in it is new
+  const bbcFresh = (st, t) => { const face = x => JSON.stringify([x.groups, x.form, x.live]);
+    if (S === st && face(t) !== face(st.t)) { st.t = st.t0 = t; st.form = t.form; st.paint(); } };
   const leadEl = (l, league) => {
     const list = l[leadTab].length ? l[leadTab] : [];
     const box = document.createElement('div');
@@ -7404,7 +7461,7 @@ function openTable() {
       if (st.lead && (st.lead.goals.length || st.lead.assists.length) && (split === 'all' || tableBbc[want])) body.append(leadEl(st.lead, want));
     };
     st.paint();
-    tableLive(t0).then(lv => { if (lv) { st.t = lv; st.paint(); } });
+    tableLive(t0).then(lv => { if (lv && tableBbc[want]) bbcFresh(st, lv); else if (lv) { st.t = lv; st.paint(); } });
     if (!st.form) tableForm(want, t0.groups.flatMap(g => g.rows.map(r => r.id))).then(f => { if (f && Object.keys(f).length) { st.form = f; st.paint(); } });
     tableLeaders(want).then(l => { if (l) { st.lead = l; st.paint(); } });
   };
@@ -7431,7 +7488,11 @@ function openTable() {
     if (!host.isConnected) { clearInterval(liveTick); return; }
     const st = S;
     if (st && !document.hidden && vw() === 'need') askNeed(st);
-    if (!st || document.hidden || tableBbc[st.want] || (vw() === 'table' ? split !== 'all' : vw() !== 'need')) return;
+    if (st && !document.hidden && tableBbc[st.want]) {
+      bbcFresh(st, await tableLiveBbc(await tableGet(st.want) || st.t0));
+      return;
+    }
+    if (!st || document.hidden || (vw() === 'table' ? split !== 'all' : vw() !== 'need')) return;
     const t0 = await tableGet(st.want);
     const lv = await tableLive(t0);
     const form = t0 && await tableForm(st.want, t0.groups.flatMap(g => g.rows.map(r => r.id))), fresh = form && JSON.stringify(form) !== JSON.stringify(st.form);
@@ -12010,9 +12071,11 @@ function tpThread() {
   return key ? here.heading : null;
 }
 // a BBC game in celticSched()'s shape, null if it isn't theirs (no time given yet: ten in the morning UTC, the same date from Hawaii to New Zealand)
-function tpGame(e) {
+const tpGame = e => bbcGame(e, tpTeam.mine, tpTeam.league);
+// (3.43) mine: which side is theirs (the first test that finds one)
+function bbcGame(e, mine, league) {
   const ev = bbcEvent(e), sides = ['home', 'away'], at = f => sides.findIndex(k => f(e[k] || {}));
-  const i = tpTeam.mine.map(at).find(n => n >= 0);
+  const i = mine.map(at).find(n => n >= 0);
   if (i === undefined) return null;
   const us = ev.teams[i], them = ev.teams[1 - i], pens = sides.map(k => ((e[k] || {}).runningScores || {}).penaltyShootout);
   const timeValid = (e.time || {}).timeCertainty !== false && /T\d/.test(e.startDateTime || '');
@@ -12021,9 +12084,9 @@ function tpGame(e) {
   const stage = (e.stage || {}).name || '', several = stage && / \/ /.test(ev.comp), name = n => (n || '').replace(/ II$/, ' B');
   const comp = (several ? stage : ev.comp).replace(/^SWF /, '').replace(/^(UEFA )?Women's Champions/, 'Champions');
   const round = several ? '' : stage.replace(/^(Quarter|Semi)-finals$/, '$1-final');
-  return { id: ev.id, league: tpTeam.league, start: timeValid ? ev.start : Date.parse((e.date || {}).isoDate + 'T10:00Z'), timeValid, comp, round,
+  return { id: ev.id, league, start: timeValid ? ev.start : Date.parse((e.date || {}).isoDate + 'T10:00Z'), timeValid, comp, round,
     // the Scottish Cup's last two rounds are at Hampden, the Challenge Cup's last one on a neutral ground
-    home: i === 0, neutral: /^final$/i.test(round) || (/scottish cup/i.test(comp) && /^semi-final$/i.test(round)), opp: name(them.names[0]), us: us.score, them: them.score,
+    home: i === 0, neutral: /^final$/i.test(round) || (/scottish cup/i.test(comp) && /^semi-final$/i.test(round)), opp: name(them.names[0]), oppUrn: (e[sides[1 - i]] || {}).urn || '', us: us.score, them: them.score,
     won: e.winner === sides[i], lost: e.winner === sides[1 - i], state: off || (blank && ev.state === 'post') ? 'pre' : ev.state,
     detail: off ? 'Postponed' : /awarded/i.test(ev.detail) ? 'Awarded' : pens[i] != null && pens[1 - i] != null ? 'Pens ' + pens[i] + '-' + pens[1 - i] : ev.detail, clock: ev.clock,
     ev: { state: ev.state, detail: ev.detail, clock: ev.clock, half: ev.half, link: ev.link, goals: ev.goals, cards: ev.cards,
@@ -17766,7 +17829,7 @@ function openSettings() {
       ${settingsThemeCss}
     </style>
     <div class="back"><div class="panel">
-      <div class="head"><b>Settings</b><span>Version 3.42</span></div>
+      <div class="head"><b>Settings</b><span>Version 3.43</span></div>
       <div class="sfind"><input type="text" id="sfind" placeholder="Search settings" autocomplete="off" enterkeyhint="search"><div id="sfindNote" class="note"></div></div>
       <details open><summary>Words</summary>
         <label>Word filter (one per line: word = new word)</label>
