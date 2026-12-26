@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Kerrydale Street themes
 // @namespace    kds-themes
-// @version      3.39
+// @version      3.42
 // @description  Themes, taskbar, filters and scoreboard for Kerrydale Street
 // @match        https://kerrydalestreet.co.uk/*
 // @match        https://www.kerrydalestreet.co.uk/*
@@ -2682,6 +2682,9 @@ function classicThreadBottom() {
       .find(e => e.contains(lastPost));
   let child = lastPost;
   while (child.parentElement && child.parentElement !== common) child = child.parentElement;
+  // (3.40) sideways: under the row and its lower bar, like the other themes' pages (it used to get in among the cards)
+  const track = lastPost.closest('[data-kds-side=track]');
+  if (track) child = track.nextElementSibling && track.nextElementSibling.matches('kds-side') ? track.nextElementSibling : track;
   if (child.nextElementSibling !== wrap) child.after(wrap);
   // the boxes the forum's own pages and Read more sat in are empty now: no space left behind
   document.querySelectorAll('[data-kds-paged], [data-kds-more-src]').forEach(hideEmptyUp);
@@ -2818,6 +2821,23 @@ function classicTopicOptions() {
   const total = document.createElement('span');
   const summary = strip && strip.querySelector('.pagination-summary');
   total.textContent = shadow ? shadow.querySelector('.total').textContent : summary ? summary.textContent.trim() : '';
+  // (3.41) a one-page thread's First unread post link sits in the forum's own line: it stayed there, big and out at the page's edge
+  const forumFirst = strip && [...strip.querySelectorAll('.pagination a[href]')].find(a => /^first unread post$/i.test(a.textContent.trim()));
+  if (forumFirst) set(forumFirst, { display: 'none' });
+  // the same line at the foot of a one-page thread: the link small at the left, the post count at the right
+  const oneFoot = strip && [...document.querySelectorAll('.pagination-bottom')].find(pg => !pg.querySelector('ul li'));
+  if (oneFoot) {
+    const mark = [...oneFoot.querySelectorAll('a[href]')].find(a => /^first unread post$/i.test(a.textContent.trim()));
+    const count = document.createElement('span');
+    count.textContent = (oneFoot.textContent.match(/[\d.,]+K? posts?/) || [''])[0];
+    [...oneFoot.childNodes].forEach(n => { if (n.nodeType === 3) n.remove(); });
+    if (mark) mark.textContent = '( ' + mark.textContent.trim() + ' )';
+    oneFoot.append(count);
+    oneFoot.dataset.kdsOnefoot = '1';
+    set(oneFoot, { display: 'flex', width: '100%', 'box-sizing': 'border-box' });
+    [mark, count].filter(Boolean).forEach(el => set(el, { 'font-size': '11px', 'font-family': 'Verdana, sans-serif', 'line-height': '1.6' }));
+    set(count, { 'margin-left': 'auto' });
+  }
   if (summary) {
     set(summary, { display: 'none' });
     const pg = summary.closest('.pagination');
@@ -2826,7 +2846,7 @@ function classicTopicOptions() {
   set(total, { 'margin-left': 'auto', 'font-size': '11px', 'font-family': 'Verdana, sans-serif',
                'white-space': 'nowrap' });
   line.append(button);
-  const first = shadow && shadow.querySelector('.info a');
+  const first = shadow ? shadow.querySelector('.info a') : forumFirst;
   if (first && first.href) {
     const unread = document.createElement('a');
     unread.href = first.href;
@@ -2843,8 +2863,8 @@ function classicTopicOptions() {
     const pad = Math.round(add.getBoundingClientRect().left - wrap.getBoundingClientRect().left);
     if (pad < 0 || pad > 60) return;
     set(wrap, { 'padding-left': pad + 'px', 'padding-right': pad + 'px' });
-    const foot = document.querySelector('[data-kds-foot]');
-    if (foot) set(foot, { 'padding-left': pad + 'px', 'padding-right': pad + 'px', 'box-sizing': 'border-box' });
+    document.querySelectorAll('[data-kds-foot], [data-kds-onefoot]').forEach(foot =>
+      set(foot, { 'padding-left': pad + 'px', 'padding-right': pad + 'px', 'box-sizing': 'border-box' }));
   };
   requestAnimationFrame(inset);
   setTimeout(inset, 800);
@@ -3760,8 +3780,10 @@ const escapeWord = w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const wordFinder = words => new RegExp(
   '(?<![\\p{L}\\p{N}])(' + words + ')(?![\\p{L}\\p{N}])', 'giu');
 
-// (3.18) names on the script's own boards, lists and cards: Heart of Midlothian is just Hearts, then my word swaps
-const swapText = text => swapWords(String(text == null ? '' : text).replace(/\bhearts? of midlothian\b( F\.?C\b\.?)?/gi, 'Hearts'));
+// (3.18) names on the script's own boards, lists and cards: Heart of Midlothian is just Hearts, then my word swaps. (3.41) ESPN writes some
+// players "Mcardle", "Mcconnell": McArdle, McConnell
+const swapText = text => swapWords(String(text == null ? '' : text).replace(/\bhearts? of midlothian\b( F\.?C\b\.?)?/gi, 'Hearts')
+  .replace(/\bMc([a-z])/g, (m, c) => 'Mc' + c.toUpperCase()));
 // my word swaps only (the page's own writing, so nobody's post is reworded beyond what I asked for)
 function swapWords(text) {
   swaps.forEach(([from, to]) => {
@@ -3863,10 +3885,10 @@ function teamNodes(raw, carrot) {
 }
 
 // (2.33) a finished game Rangers didn't win (isRangers: not Cove, QPR, Queen's Park...; the other side not Rangers too)
-const huntsDropped = (home, away, hs, as) => {
+// won: wonSide()'s 1 / -1 / 0
+const huntsDropped = (home, away, won) => {
   const h = isRangers(home || ''), a = isRangers(away || '');
-  if (h === a || hs === '' || as === '' || hs == null || as == null) return false;
-  return h ? +hs <= +as : +as <= +hs;
+  return h !== a && !isNaN(won) && won !== (h ? 1 : -1);
 };
 // the forum's :lolhuns: smiley, the size of the carrot, after a team line
 function lolhunsImg() {
@@ -3894,7 +3916,7 @@ const crestExtra = { 'F.C. København': 'FC Copenhagen|Copenhagen' };
 const crestUrl = f => ghFile('crests/' + f + '.webp');
 // No Rangers crest, ever (the user's rule, 2.21): left out here, and crestFind never gives one from ESPN either.
 const crestOwn = [
-  ["sco", "Aberdeen|Dons", "aberdeen"],
+  ["sco", "Aberdeen|Dons|Sheep", "aberdeen"],
   ["sco", "Albion Rovers|Albion Rov", "albion-rovers"],
   ["sco", "Alloa Athletic|Alloa Ath|Alloa", "alloa-athletic"],
   ["sco", "Annan Athletic|Annan Ath|Annan", "annan-athletic"],
@@ -3920,13 +3942,13 @@ const crestOwn = [
   ["sco", "Celtic|Glasgow Celtic", "celtic"],
   ["sco", "Greenock Morton|Morton", "greenock-morton"],
   ["sco", "Hamilton Academical|Hamilton|Hamilton Accies|Accies", "hamilton-academical"],
-  ["sco", "Heart of Midlothian|Hearts|Jambos", "heart-of-midlothian"],
-  ["sco", "Hibernian", "hibernian"],
+  ["sco", "Heart of Midlothian|Hearts|Jambos|Hertz", "heart-of-midlothian"],
+  ["sco", "Hibernian|Hibees", "hibernian"],
   ["sco", "Inverness Caledonian Thistle|Inverness CT|Inverness|Inverness Caley|Caley Thistle|Caley Jags", "inverness-caledonian-thistle"],
   ["sco", "Kilmarnock|Killie", "kilmarnock"],
   ["sco", "Livingston|Livi", "livingston"],
   ["sco", "Montrose", "montrose"],
-  ["sco", "Motherwell", "motherwell"],
+  ["sco", "Motherwell|Well", "motherwell"],
   ["sco", "Partick Thistle|Partick|Partick Th|Jags", "partick-thistle"],
   ["sco", "Peterhead|Blue Toon", "peterhead"],
   ["sco", "Queen of the South|Queen of South|Queen of Sth|Doonhamers", "queen-of-the-south"],
@@ -3934,7 +3956,7 @@ const crestOwn = [
   ["sco", "Raith Rovers|Raith", "raith-rovers"],
   ["sco", "Ross County|Ross Co|Staggies", "ross-county"],
   ["sco", "St Johnstone|Saint Johnstone|St Johnstone FC", "st-johnstone"],
-  ["sco", "St Mirren|Saint Mirren|Buddies", "st-mirren"],
+  ["sco", "St Mirren|Saint Mirren|Buddies|St Midden", "st-mirren"],
   ["sco", "Stenhousemuir|Stenhsmuir|Stenny", "stenhousemuir"],
   ["sco", "Stirling Albion|Stirling", "stirling-albion"],
   ["sco", "Stranraer", "stranraer"],
@@ -4200,7 +4222,7 @@ function addEmote(box) {
 
 // (2.70) the scoreboard made small: one line with the teams and score, − / + remembered in localStorage kdsScoreMin
 function scoreMin(root) {
-  const board = root.querySelector('.board'), btn = root.querySelector('.mn'), lv = root.querySelector('.lv');
+  const board = root.querySelector('.board'), btn = root.querySelector('.mn'), lv = root.querySelector('.board > .lv');
   const set = () => {
     const min = !!load('kdsScoreMin', false);
     board.classList.toggle('min', min);
@@ -4288,8 +4310,8 @@ function scoreboard(fresh) {
       .board.min .row { padding:5px 32px 7px; gap:6px; cursor:pointer; }
       .board.min .team { font-size:12px !important; align-self:center !important; }
       .board.min .score { font-size:16px; padding:2px 7px; border-radius:5px; }
-      .board.min .lv { display:inline; }
-      .lv { display:none; font:bold 10px sans-serif; letter-spacing:1px; color:var(--k-hi); -webkit-text-fill-color:var(--k-hi);
+      .board.min > .lv { display:inline; }
+      .board > .lv { display:none; font:bold 10px sans-serif; letter-spacing:1px; color:var(--k-hi); -webkit-text-fill-color:var(--k-hi);
         position:absolute; left:8px; top:50%; margin-top:-5px; }
       ${moreCss}
       ${predCss}
@@ -4395,9 +4417,10 @@ function scoreboard(fresh) {
     const probe = document.createElement('span');
     probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap';
     t.append(probe);
-    const widest = Math.max(0, ...t.textContent.trim().split(/\s+/).map(w => { probe.textContent = w; return probe.offsetWidth; }));
+    // (3.40) to the fraction of a pixel: whole ones called a word half a pixel too wide a fit, and its last letter dropped a line
+    const widest = Math.max(0, ...t.textContent.trim().split(/\s+/).map(w => { probe.textContent = w; return probe.getBoundingClientRect().width; }));
     probe.remove();
-    return widest <= t.clientWidth;
+    return widest <= t.getBoundingClientRect().width;
   };
   const fitNames = () => {
     const sc = root.querySelector('.score'), row = root.querySelector('.row');
@@ -4490,21 +4513,35 @@ function scoreDay(key, url, parse) {
 }
 // (3.36) ESPN files a postponed, cancelled or abandoned game as finished, 0-0 (state post, completed false): 'off' here, so it's no draw
 const espnOff = words => /postpon|cancel|abandon|suspend/i.test(words || '');
-const espnState = status => { const t = (status || {}).type || {}; return t.state === 'post' && espnOff(t.name + ' ' + t.detail) ? 'off' : t.state || 'pre'; };
+// (3.42) one that's been stopped (the floodlights, somebody taken ill) mostly goes on the same day: it counts as being on till five hours after its
+// kick-off (Rotherham v Rochdale on 26 Dec 2026: "Suspended" for half an hour; an open list said so for the rest of the day)
+const onHold = (words, start) => { const gone = Date.now() - start; return gone > 0 && gone < 5 * 36e5 && /suspend/i.test(words || ''); };
+const evOff = ev => ev.state !== 'in' && espnOff(ev.detail);
+const espnState = (status, start) => { const t = (status || {}).type || {}, words = t.name + ' ' + t.detail;
+  return t.state === 'post' && espnOff(words) ? (onHold(words, start) ? 'in' : 'off') : t.state || 'pre'; };
+// (3.40) a cup tie that goes on after 90 minutes: each side's score after the 90, which is what bets go by. extra: extra time has begun;
+// its goals are the ones after 90 ("90'+2'" isn't one)
+function after90(ev, extra) {
+  if (extra || ev.teams.some(t => t.pens != null)) ev.teams.forEach(t => {
+    if (t.reg == null) t.reg = extra ? t.score - ev.goals.filter(g => g.team === t.id && parseInt(g.min) > 90).length : +t.score;
+  });
+  return ev;
+}
 // one league's games on one day from ESPN
 function espnDay(league, ymd) {
   return scoreDay(league + '|' + ymd, espnBase + league + '/scoreboard?dates=' + ymd, d => (d.events || []).map(e => {
       const c = (e.competitions || [])[0] || {};
-      const st = e.status || {};
-      return {
-        id: e.id, start: Date.parse(e.date), state: (st.type || {}).state, detail: (st.type || {}).shortDetail || '',
-        clock: st.displayClock || '',
-        teams: (c.competitors || []).map(x => ({ id: x.team.id, score: x.score, win: x.winner === true,
+      const st = e.status || {}, type = st.type || {}, held = type.state !== 'pre' && onHold(type.name + ' ' + type.shortDetail, Date.parse(e.date));
+      // (periods 3 and 4: extra time, 5: a shoot-out, which League Cup groups go straight to)
+      return after90({
+        id: e.id, start: Date.parse(e.date), state: held ? 'in' : type.state, detail: held ? 'Suspended' : type.shortDetail || '',
+        clock: held ? 'Suspended' : st.displayClock || '',
+        teams: (c.competitors || []).map(x => ({ id: x.team.id, score: x.score, win: x.winner === true, pens: st.period === 5 ? x.shootoutScore : null,
           names: [x.team.displayName, x.team.shortDisplayName, x.team.abbreviation, x.team.location, x.team.name] })),
         goals: (c.details || []).filter(g => g.scoringPlay && !g.shootout).map(g => ({ team: (g.team || {}).id,
           min: (g.clock || {}).displayValue || '', og: g.ownGoal, pen: g.penaltyKick,
           who: ((g.athletesInvolved || [])[0] || {}).shortName || '' }))
-      };
+      }, st.period === 3 || st.period === 4 || (st.period === 5 && parseInt(st.displayClock) > 104));
   }));
 }
 // every game on one (UK) day from the BBC's scores page data: Scottish League One/Two and the
@@ -4518,14 +4555,16 @@ const bbcEvents = d => (d.eventGroups || []).flatMap(g => (g.secondaryGroups || 
 const bbcDay = ymd => scoreDay('bbc2|' + ymd, bbcUrl('tournament-collection:collated', ymd, ymd), d => bbcEvents(d).map(bbcEvent));
 // (3.34) one game from any of them
 function bbcEvent(e) {
-  const label = ((e.periodLabel || {}).value || (e.statusComment || {}).value || '').trim();
-  const off = /postpon|cancel|abandon|suspend/i.test(e.status + ' ' + label);
+  const label = ((e.periodLabel || {}).value || (e.statusComment || {}).value || '').trim(), start = Date.parse(e.startDateTime || (e.date || {}).iso);
+  const held = e.status !== 'PreEvent' && onHold(e.status + ' ' + label, start), off = !held && espnOff(e.status + ' ' + label);
   const state = off || e.status === 'PostEvent' ? 'post' : e.status === 'PreEvent' ? 'pre' : 'in';
   const ht = state === 'in' && /^(HT|half.?time)$/i.test(label);
   const side = which => {
     const x = e[which] || {};
-    const p = (e.participants || []).find(q => q.alignment === which) || {};
-    return { id: x.id || p.id, score: x.score != null ? x.score : p.score,
+    const p = (e.participants || []).find(q => q.alignment === which) || {}, run = x.runningScores || {};
+    // (fulltime is there all through a game: the score after 90 only once there's an extratime or a shoot-out)
+    return { id: x.id || p.id, score: x.score != null ? x.score : p.score, pens: run.penaltyShootout,
+      reg: (run.extratime != null || run.penaltyShootout != null) && run.fulltime != null ? +run.fulltime : null,
       names: [x.fullName, x.shortName, ((p.name || {}).fullName), ((p.name || {}).shortName)].filter(Boolean),
       goals: (x.actions || []).filter(a => a.actionType === 'goal').flatMap(a => (a.actions || []).map(g => ({
         team: x.id || p.id, min: ((g.timeLabel || {}).value || ''), og: /own/i.test(g.type), pen: /pen/i.test(g.type),
@@ -4539,14 +4578,14 @@ function bbcEvent(e) {
   };
   const home = side('home'), away = side('away');
   const mins = m => parseInt(m) + (parseInt((String(m).split('+')[1]) || 0) / 100);
-  return { id: e.id, start: Date.parse(e.startDateTime || (e.date || {}).iso), state,
-    detail: ht ? 'HT' : off ? label.replace(/^match\s+/i, '') : label, clock: label,
-    teams: [home, away].map(({ id, score, names }) => ({ id, score: score == null ? '' : String(score), names })),
+  return after90({ id: e.id, start, state,
+    detail: ht ? 'HT' : off ? label.replace(/^match\s+/i, '') : held ? 'Suspended' : label, clock: held ? 'Suspended' : label,
+    teams: [home, away].map(({ id, score, names, pens, reg }) => ({ id, score: score == null ? '' : String(score), names, pens, reg })),
     goals: [...home.goals, ...away.goals].sort((a, b) => mins(a.min) - mins(b.min)),
     cards: [...home.cards, ...away.cards].sort((a, b) => mins(a.min) - mins(b.min)),
     half: home.half != null && away.half != null && state !== 'pre' ? [home.half, away.half] : null,
     comp: ((e.tournament || {}).name || e.headToHeadDetailLabel || ''),
-    link: e.onwardJourneyLink ? 'https://www.bbc.co.uk' + e.onwardJourneyLink : '' };
+    link: e.onwardJourneyLink ? 'https://www.bbc.co.uk' + e.onwardJourneyLink : '' }, !off && (/^AET$/i.test(label) || parseInt(label) > 90));
 }
 // a game from the BBC, else ESPN (league from the fixture heading, or Celtic's competitions)
 async function findScore(home, away, start, days, leagues) {
@@ -4568,22 +4607,45 @@ const dayOf = (from, ymd) => from === 'bbc' ? bbcDay(ymd) : espnDay(from, ymd);
 const teamAliases = { hibs: 'hibernian', sevco: 'rangers', huns: 'rangers', man: 'manchester', utd: 'united',
   spurs: 'tottenham', wolves: 'wolverhampton', sth: 'south', psg: 'paris saint germain', atletico: 'atletico',
   inter: 'internazionale', koln: 'cologne', ict: 'inverness', qots: 'queen south', lyonnais: 'lyon', olympique: '', monchengladbach: 'gladbach',
-  uni: 'universitatea', olympiakos: 'olympiacos', kobenhavn: 'copenhagen' };
-const teamWords = name => (name || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-  .replace(/æ/g, 'ae').replace(/ø/g, 'o').replace(/ß/g, 'ss').replace(/ł/g, 'l')
-  .replace(/[^a-z0-9]+/g, ' ').trim().split(' ').flatMap(w => (teamAliases[w] || w).split(' '))
-  .filter(w => w && !/^(fc|afc|cf|the|of|club|sc|ac|cs)$/.test(w));
+  uni: 'universitatea', olympiakos: 'olympiacos', kobenhavn: 'copenhagen',
+  hun: 'rangers', zombies: 'rangers', zombie: 'rangers', mgladbach: 'gladbach', boro: 'middlesbrough', wba: 'west bromwich albion', peterboro: 'peterborough',
+  pompey: 'portsmouth', soton: 'southampton', bruges: 'brugge', barca: 'barcelona', juve: 'juventus', sheff: 'sheffield', wed: 'wednesday', weds: 'wednesday',
+  co: 'county', ath: 'athletic', hamburger: 'hamburg', hsv: 'hamburg', om: 'marseille', usg: 'union sg' };
+// (3.41) each name taken apart once and remembered: a long list against a Saturday's games did it some 200,000 times every minute, a second or two on a phone.
+// Apostrophes go before the words are split ("Queens Park" is Queen's Park; it used to be "queen s park", which nobody writes)
+const teamWordsKept = new Map();
+const teamWords = name => {
+  let words = teamWordsKept.get(name);
+  if (!words) teamWordsKept.set(name, words = (name || '').normalize('NFD').toLowerCase().replace(/\bo['’‘`´] /g, 'o').replace(/[̀-ͯ'’‘`´]/g, '')
+    .replace(/æ/g, 'ae').replace(/ø/g, 'o').replace(/ß/g, 'ss').replace(/ł/g, 'l')
+    .replace(/[^a-z0-9]+/g, ' ').trim().split(' ').flatMap(w => (teamAliases[w] || w).split(' '))
+    .filter(w => w && !/^(fc|afc|cf|the|of|club|sc|ac|cs)$/.test(w)));
+  return words;
+};
+// (3.41) the clubs in crestOwn by their other names, for the scores as for the badges: "Killie" -> "Kilmarnock"
+let otherNames = null;
+const realName = name => {
+  if (!otherNames) {
+    otherNames = {};
+    crestOwn.forEach(([, names]) => { const [first, ...rest] = names.split('|'); rest.forEach(n => { otherNames[teamWords(n).join(' ')] = first; }); });
+  }
+  return otherNames[teamWords(name).join(' ')] || '';
+};
+// (3.41) words half the clubs have: sharing only one of those isn't enough ("Annan Athletic v Edinburgh City" got Charlton Athletic v Swansea City's score
+// when a feed hadn't got the right game)
+const plainWords = /^(.{1,3}|united|city|town|rovers|athletic|albion|county|wanderers|rangers|thistle|rose|star|park|juniors|north|south|east|west|saint|real|sporting|racing|union|dynamo|dinamo|atletico|deportivo|borussia|eintracht|stade|young|hapoel|maccabi)$/;
 function teamLike(mine, team) {
   const a = teamWords(mine);
   if (!a.length) return 0;
   return Math.max(0, ...team.names.map(n => {
     const b = teamWords(n);
-    const same = a.filter(w => b.includes(w)).length;
-    if (!b.length || !same) return 0;
+    const both = a.filter(w => b.includes(w)), same = both.length;
+    if (!b.length || !same || (same === 1 && Math.min(a.length, b.length) > 1 && plainWords.test(both[0]))) return 0;
     // one name wholly inside the other ("Deportivo" / "Deportivo La Coruna") is a good match too
     return Math.max(same / Math.max(a.length, b.length), same === Math.min(a.length, b.length) ? 0.75 : 0);
   }));
 }
+const teamSame = (mine, team) => { const real = realName(mine); return Math.max(teamLike(mine, team), real ? teamLike(real, team) : 0); };
 // the game in a list that is home v away (either way round), and which side is which
 function espnFindGame(events, home, away, start) {
   let best = null;
@@ -4591,7 +4653,7 @@ function espnFindGame(events, home, away, start) {
     if (ev.teams.length !== 2) return;
     if (start && Math.abs(ev.start - start) > 3 * 36e5) return;
     [[0, 1], [1, 0]].forEach(([h, a]) => {
-      const score = Math.min(teamLike(home, ev.teams[h]), teamLike(away, ev.teams[a]));
+      const first = teamSame(home, ev.teams[h]), score = first < 0.5 ? 0 : Math.min(first, teamSame(away, ev.teams[a]));
       if (score >= 0.5 && (!best || score > best.score)) best = { ev, h, a, score };
     });
   });
@@ -4602,11 +4664,18 @@ function espnWords(found) {
   const { ev, h, a } = found;
   // the score goes in the match-up ("Lazio 2 v 1 AS Roma"); the status is just the minute or FT
   const goals = [ev.teams[h].score, ev.teams[a].score];
-  if (espnOff(ev.detail)) return [ev.detail, 'done'];
-  if (ev.state === 'in') return [/^HT$/i.test(ev.detail) ? 'HT' : ev.clock, 'live', ...goals];
-  if (ev.state === 'post') return [ev.detail, 'done', ...goals];
+  if (evOff(ev)) return [ev.detail, 'done'];
+  // (3.40) a tie that went on after 90 minutes has a fifth thing: the shoot-out so far (or null) and the score after 90, home side first
+  const both = f => { const two = [h, a].map(i => ev.teams[i][f]); return two.every(v => v != null && v !== '' && !isNaN(v)) ? two.map(Number) : null; };
+  const pens = both('pens'), reg = both('reg'), tie = reg ? [{ pens, reg }] : [], so = pens && 'Pens ' + pens.join('-');
+  if (ev.state === 'in') return [/^HT$/i.test(ev.detail) ? 'HT' : so || ev.clock, 'live', ...goals, ...tie];
+  if (ev.state === 'post') return [so || ev.detail, 'done', ...goals, ...tie];
   return null;
 }
+// "Pens 4-2" without the score, for spoiler mode
+const hidePens = s => String(s || '').replace(/^(pens) .*/i, '$1');
+// who won, by those words: 1 the home side, -1 the away side, 0 nobody (a shoot-out decides it)
+const wonSide = w => { const p = w[4] && w[4].pens; return Math.sign(p ? p[0] - p[1] : w[2] - w[3]); };
 
 // the match thread's scoreboard from ESPN: score, minute and both teams' scorers with minutes
 let espnLastScore = '';
@@ -4622,14 +4691,20 @@ function espnBoard(found, home, away, titleNames) {
     return g.who.replace(/^\p{L}\.\s+/u, '');   // "C. Durán" -> "Durán"
   };
   const hs = ev.teams[h].score, as = ev.teams[a].score;
-  const ht = ev.state === 'in' && /^HT$/i.test(ev.detail), off = espnOff(ev.detail);
+  const ht = ev.state === 'in' && /^HT$/i.test(ev.detail), off = evOff(ev);
   const tag = ev.state === 'post' ? (/AET|pen/i.test(ev.detail) ? 'AET: ' : 'FT: ') : ht ? 'HT: ' : '';
   scoreboard(home + ' v ' + away + ' - Live Match Thread' + (off ? '' : ' || ' + tag + hs + '-' + as));
   const host = document.querySelector('kds-score');
   if (!host) return;
   const root = host.shadowRoot;
   if (off) { root.querySelector('.status').textContent = ev.detail.toUpperCase(); return; }   // (3.36) said FULL TIME
-  if (ev.state === 'in' && !ht) root.querySelector('.status').textContent = 'LIVE · ' + ev.clock;
+  const words = espnWords(found), pens = words[4] && words[4].pens, says = root.querySelector('.board.spoil') ? hidePens(words[0]) : words[0];
+  if (ev.state === 'in' && !ht) root.querySelector('.status').textContent = (espnOff(says) ? '' : 'LIVE · ') + says.toUpperCase();
+  // (3.40) settled on penalties (said AFTER EXTRA TIME, with no word of who won)
+  if (ev.state === 'post' && pens) {
+    root.querySelector('.status').textContent = 'FULL TIME · ' + says.toUpperCase();
+    if (celtic != null && (isRangers(home) || isRangers(away)) && wonSide(words) === (celtic === h ? 1 : -1)) addEmote(root.querySelector('.emote'));
+  }
   [['#homeNames', ev.teams[h].id], ['#awayNames', ev.teams[a].id]].forEach(([spot, id]) => {
     const box = root.querySelector(spot);
     box.textContent = '';
@@ -4760,10 +4835,13 @@ function moreParse(d, g) {
     const team = r.team || b.team || {};
     return {
       name: team.shortDisplayName || team.displayName || '', formation: r.formation || '', stat, id: String(team.id || id),
-      players: (r.roster || []).map(p => ({
+      // (3.41) ESPN's first team sheet has everybody down as a substitute, the eleven too, for a few minutes (14:03 to 14:06 on 26 Dec 2026):
+      // till then each one's own position (G, D, M, F), and rough, so there's no pitch yet and the team news card waits a little
+      players: (r.roster || []).map(p => ({ p, rough: !!p.starter && /^(SUB)?$/.test((p.position || {}).abbreviation || '') })).map(({ p, rough }) => ({ rough,
         n: p.jersey || '', name: (p.athlete || {}).displayName || '', pid: String((p.athlete || {}).id || ''), start: !!p.starter,
         last: (p.athlete || {}).lastName || '', outFor: String((((p.subbedOutFor || {}).athlete) || {}).id || ''),
-        pos: (p.position || {}).abbreviation || '', place: +p.formationPlace || 0, on: !!p.subbedIn,
+        pos: ((rough && (p.athlete || {}).position || p.position) || {}).abbreviation || '', place: +p.formationPlace || 0,
+        on: p.subbedIn === true || !!(p.subbedIn || {}).didSub,   // ((3.41) before kick-off it's { didSub: false }, not false)
         // a scoring play is a goal (didScore) or an assist (didAssist)
         plays: (p.plays || []).map(x => ({ min: (x.clock || {}).displayValue || '', goal: !!x.scoringPlay && !x.didAssist,
           assist: !!x.scoringPlay && !!x.didAssist && !x.didScore,
@@ -4795,23 +4873,35 @@ function moreParse(d, g) {
     return c && c.score != null && c.score !== '' ? +c.score : null; };
   const start = Date.parse(comp0.date);
   const score = [scoreOf(g.ids[0]), scoreOf(g.ids[1])];
+  const state = comp0.status ? espnState(comp0.status, start) : '', sides = g.ids.slice(0, 2).map(side);
+  // (3.42) ESPN lists a goal that's ruled out for a minute or two while its own score stays as it was (Durán, 77', 26 Dec 2026), and is never behind with a
+  // real one: while the game's on, a side's latest goals that aren't in the score are left out (and in markerParse)
+  if (state === 'in') sides.forEach((t, i) => {
+    if (score[i] == null) return;
+    const scored = [...t.players.map(p => [p, false]), ...sides[1 - i].players.map(p => [p, true])]
+      .flatMap(([p, og]) => p.plays.filter(x => x.goal && x.og === og).map(x => [p, x])).sort((a, b) => markerClock(a[1].min) - markerClock(b[1].min));
+    scored.slice(score[i]).forEach(([p, x]) => {
+      p.plays = p.plays.filter(y => y !== x);
+      t.players.forEach(q => { q.plays = q.plays.filter(y => !(y.assist && y.min === x.min)); });
+    });
+  });
   return {
     h2h, form, start, score, comp: ((d.header || {}).league || {}).name || '', events: markerParse(d, g, start, score),
-    state: comp0.status ? espnState(comp0.status) : '', home: side(g.ids[0]), away: side(g.ids[1]),
+    state, home: sides[0], away: sides[1],
     venue: [venue.fullName, (venue.address || {}).city].filter(Boolean).join(', '),
     crowd: info.attendance ? Number(info.attendance).toLocaleString('en-GB') : ''
   };
 }
 // (3.17) a line-up's rows and names for a drawn pitch, shared by the scoreboard's Line-ups and the next opponent board
 // goalkeeper first, then defence, midfield, attack
-const pitchLine = pos => /^G/.test(pos) ? 0 : /B$|^CD|^CB|^SW/.test(pos) ? 1 : /^F|^CF|^ST/.test(pos) ? 4 : /^AM|^LW$|^RW$/.test(pos) ? 3 : 2;
+const pitchLine = pos => /^G/.test(pos) ? 0 : /B$|^CD|^CB|^SW|^D$/.test(pos) ? 1 : /^F|^CF|^ST/.test(pos) ? 4 : /^AM|^LW$|^RW$/.test(pos) ? 3 : 2;
 const pitchDepth = pos => /^G/.test(pos) ? 0 : /^(R|L)?WB$/.test(pos) ? 1.5 : /B$|^CD|^CB|^SW/.test(pos) ? 1 : /^DM/.test(pos) ? 2 :
   /^AM|^(L|R)W$/.test(pos) ? 4 : /^F|^CF|^ST|^S$/.test(pos) ? 5 : 3;
 // RB / LM / RW... are the wide ones (±2), CD-R / AM-L... the right / left of the middle (±1)
 const pitchSide = pos => /^R[A-Z]/.test(pos) ? 2 : /^L[A-Z]/.test(pos) ? -2 : /-R$/.test(pos) ? 1 : /-L$/.test(pos) ? -1 : 0;
 const pitchRows = t => {
   const xi = t.players.filter(p => p.start).sort((a, b) => pitchDepth(a.pos) - pitchDepth(b.pos) || a.place - b.place);
-  if (xi.length !== 11) return null;
+  if (xi.length !== 11 || xi.some(p => p.rough)) return null;
   const counts = (t.formation || '').split('-').map(Number).filter(n => n > 0);
   const rows = [];
   if (counts.length >= 2 && counts.reduce((a, b) => a + b, 0) === 10 && pitchDepth(xi[0].pos) === 0) {
@@ -4850,7 +4940,8 @@ function moreDraw(root) {
     const s = [sum.home.stat, sum.away.stat];
     const pct = (a, t) => num(a) != null && num(t) ? Math.round(num(a) / num(t) * 100) : null;
     const rows = [
-      ['Possession', s.map(x => num(x.possessionPct) != null ? Math.round(num(x.possessionPct)) : null), '%'],
+      // (3.42) 65.5 and 34.5 are 66 and 34, not 66 and 35
+      ['Possession', (([a, b]) => a == null || b == null ? [a, b] : [Math.round(a), Math.abs(a + b - 100) < 1 ? 100 - Math.round(a) : Math.round(b)])(s.map(x => num(x.possessionPct))), '%'],
       ['Shots', s.map(x => num(x.totalShots))],
       ['On target', s.map(x => num(x.shotsOnTarget))],
       ['Corners', s.map(x => num(x.wonCorners))],
@@ -5025,7 +5116,7 @@ function moreDraw(root) {
   }));
   box.querySelectorAll('a.pcard').forEach(a => a.addEventListener('click', () => {
     const p = [sum.home, sum.away].flatMap(t => t.players).find(x => x.pid === a.dataset.pid);
-    openPlayer(a.dataset.pid, a.dataset.pname, p ? { marks: marks(p), start: p.start, on: p.on, n: p.n } : null);
+    openPlayer(a.dataset.pid, a.dataset.pname, p ? { marks: marks(p), start: p.start, on: p.on, n: p.n, pre: sum.state === 'pre' } : null);
   }));
   box.querySelector('.mtog').addEventListener('click', () => {
     save('kdsScoreMore', Object.assign(moreState(), { open: !st.open }));
@@ -5072,10 +5163,10 @@ const moreCss = `
       .pp i { position:absolute; font-style:normal; line-height:1; }
       .pp .pg { top:-5px; left:calc(50% + 8px); font-size:9px; white-space:nowrap; }
       .pp .pg b { font:bold 8px sans-serif; color:#fff; -webkit-text-fill-color:#fff; text-shadow:0 0 2px #000; margin-left:1px; }
-      .pp .pc { top:-3px; left:calc(50% - 15px); width:6px; height:9px; border-radius:1px; box-shadow:0 0 1px #000; }
+      .pp .pc { top:-3px; left:calc(50% - 15px); width:6px; min-width:0; height:9px; padding:0; border-radius:1px; box-shadow:0 0 1px #000; }
       .pp .pc.y { background:#f2c200; } .pp .pc.r { background:#d0302a; }
       .pp .po.in { color:#a8f0b8; -webkit-text-fill-color:#a8f0b8; }
-      .pp.gone { opacity:.4; }
+      .pp.gone > :not(.pc) { opacity:.4; }
       .pmode { grid-column:1 / -1; display:flex; justify-content:center; gap:6px; margin:0 0 8px; }
       .pmode button { background:var(--k-chip); border:1px solid var(--k-edge); border-radius:12px; color:var(--k-soft); -webkit-text-fill-color:var(--k-soft);
         font:12px sans-serif; padding:3px 12px; cursor:pointer; }
@@ -5202,9 +5293,9 @@ function markerParse(d, g, start, score) {
     const who = ((e.participants || [])[0] || {}).athlete || {};
     const min = ((e.clock || {}).displayValue || '').replace(/'$/, '') + "'";
     if (/kick ?off/i.test(t) && per(e) <= 1) out.push({ k: 'ko', at });
-    else if (/^half ?time/i.test(t)) out.push({ k: 'ht', at });
+    else if (/^half ?time(?! extra)/i.test(t)) out.push({ k: 'ht', at });   // ((3.40) not the break in extra time)
     else if (/^(end regular time|end extra time|full ?time|end of (the )?(game|match))/i.test(t)) out.push({ k: 'end', at });
-    else if (/extra time/i.test(t) && /start|begin/i.test(t)) out.push({ k: 'et', at });
+    else if (/extra time/i.test(t) && /start|begin/i.test(t) && !/2nd|second/i.test(t)) out.push({ k: 'et', at });
     else if (e.scoringPlay && per(e) < 5 && !/shoot ?out/i.test(t))
       out.push({ k: 'goal', at, min, side: side(e), og: /own goal/i.test(t), pen: /penalty/i.test(t), name: who.displayName || '' });
     else if (/red card/i.test(t)) out.push({ k: 'red', at, min, side: side(e), name: who.displayName || '' });
@@ -5223,7 +5314,8 @@ function markerParse(d, g, start, score) {
     const k0 = has('ko') ? has('ko').at : Math.min(began(1, 0) || start, (ends(0, true) || Infinity) - 1e3);
     if (!has('ko')) out.push({ k: 'ko', est: 1, at: k0 });
     const re = ke.find(e => /start 2nd/i.test(txt(e)) && e.wallclock), k2 = re ? Date.parse(re.wallclock) : began(2, 2700);
-    if (!has('ht') && (state === 'post' || k2 || ends(1, true) || /half ?time|\bHT\b|second|2nd|extra|overtime|shoot|(\b|_)pen/i.test(late)))
+    // ((3.42) the second half by its number: "in progress" is all ESPN says a third of the time)
+    if (!has('ht') && (state === 'post' || +ho.period >= 2 || k2 || ends(1, true) || /half ?time|\bHT\b|second|2nd|extra|overtime|shoot|(\b|_)pen/i.test(late)))
       add('ht', Math.max(k0 + 45.5 * M, k2 ? k2 - 16 * M : k0 + 47 * M), 1);
     if (!has('end') && state === 'post') {
       // the last minute on the clock: "90'+4'", or "94'" when it went straight to penalties (League Cup groups)
@@ -5233,6 +5325,15 @@ function markerParse(d, g, start, score) {
         add('end', over, 2); add('et', k3 || over + 5 * M, 2);
         add('end', (began(4, 6300) || (k3 || over + 5 * M) + 17 * M) + (15 + (last > 120 ? last - 120 : 2)) * M, 4);
       } else add('end', s2 + (45 + (last > 90 ? last - 90 : 4)) * M, 4);
+    }
+    // (3.40) settled on penalties: who won them, when the shoot-out ended. ESPN has that time for European games; else five minutes after the end
+    // and 55 seconds a kick (the last bar said FULL TIME · 0-0)
+    if (/shoot|(\b|_)pen/i.test(late)) {
+      const so = g.ids.map(id => (((((d.header || {}).competitions || [])[0] || {}).competitors || []).find(x => String(x.id || (x.team || {}).id) === String(id)) || {}).shootoutScore);
+      const over = ke.find(e => per(e) === 5 && /^end/i.test(txt(e)) && e.wallclock), kicks = (d.shootout || []).reduce((n, t) => n + (t.shots || []).length, 0);
+      out.forEach(x => { if (x.k === 'end') x.on = 1; });
+      if (state === 'post' && so.every(n => n != null && n !== '' && !isNaN(n))) out.push({ k: 'so', est: over ? 0 : 1, so: so.map(Number),
+        at: over ? Date.parse(over.wallclock) : Math.min(Math.max(...out.filter(x => x.k === 'end').map(x => x.at)) + (5 + kicks * .92) * M, Date.now()) });
     }
   }
   out.sort((a, b) => a.at - b.at);
@@ -5244,19 +5345,25 @@ function markerParse(d, g, start, score) {
   if (last && score[0] != null && (last[1] !== score[0] || last[2] !== score[1])) {
     const other = run(true), l2 = other[other.length - 1];
     if (l2[1] === score[0] && l2[2] === score[1]) goals = other;
+    // ((3.42) more goals than the score has: the latest was ruled out)
+    else if (state === 'in') [0, 1].forEach(s => { while (goals.filter(x => x[0] === s).length > score[s]) {
+      out.splice(out.indexOf(out.filter(x => x.k === 'goal')[goals.map(x => x[0]).lastIndexOf(s)]), 1);
+      goals = run(false);
+    } });
   }
   let gi = 0, cur = [0, 0];
   out.forEach((x, i) => {
     if (x.k === 'goal') { const [s, h, a] = goals[gi++]; x.side = s; cur = [h, a]; }
     x.score = cur.slice();
-    if (x.k === 'end') x.ft = !out.slice(i + 1).some(y => y.k === 'et' || y.k === 'end' || y.k === 'goal');
+    if (x.k === 'end') { x.ft = !x.on && !out.slice(i + 1).some(y => y.k === 'et' || y.k === 'end' || y.k === 'goal'); x.et = out.slice(0, i).some(y => y.k === 'et'); }
   });
   return out;
 }
 function goalMarkers() {
   const sum = scoreMore.sum, game = scoreMore.game;
   if (!cfg.goalMarkers || !sum || !game || !(sum.events || []).length || !threadId) return;
-  if (spoilOn() || current === 'Office') { document.querySelectorAll('[data-kds-gm]').forEach(x => x.remove()); return; }
+  // (3.40) none in the sideways row either: they were squeezed into strips a letter wide between the cards
+  if (spoilOn() || current === 'Office' || document.querySelector('[data-kds-side=track]')) { document.querySelectorAll('[data-kds-gm]').forEach(x => x.remove()); return; }
   const posts = [...document.querySelectorAll('div.post[id^="p_"]')].map(p => {
     const t = [...p.querySelectorAll('time[datetime]')].find(x => !x.closest('blockquote'));
     return t ? [p, Date.parse(t.getAttribute('datetime'))] : null;
@@ -5265,7 +5372,7 @@ function goalMarkers() {
   const asc = posts[0][1] <= posts[posts.length - 1][1];   // the forum can be set to newest first
   const names = [sum.home.name, sum.away.name].map(n => swapText(n));
   const celt = game.ids.map(String).indexOf('256');
-  const classic = current === 'Classic', keep = new Set();
+  const classic = current === 'Classic', keep = new Set(), gaps = new Map();   // gaps: a post -> the bars that go before it
   sum.events.forEach((e, i) => {
     // (one that's worked out can move a little as more comes in: known by its place, not its time)
     const key = e.est ? e.k + '-' + sum.events.slice(0, i).filter(x => x.k === e.k).length : e.k + e.at;
@@ -5283,7 +5390,8 @@ function goalMarkers() {
     }
     const sc = names[0] + ' ' + e.score[0] + '-' + e.score[1] + ' ' + names[1];
     const words = e.k === 'ko' ? 'KICK-OFF' : e.k === 'ht' ? 'HALF TIME · ' + sc : e.k === 'et' ? 'EXTRA TIME' :
-        e.k === 'end' ? (e.ft ? 'FULL TIME · ' : 'END OF 90 MINUTES · ') + sc :
+        e.k === 'end' ? (e.ft ? 'FULL TIME · ' : e.et ? 'END OF EXTRA TIME · ' : 'END OF 90 MINUTES · ') + sc :
+        e.k === 'so' ? 'FULL TIME · ' + names[e.so[0] > e.so[1] ? 0 : 1] + ' win ' + Math.max(...e.so) + '-' + Math.min(...e.so) + ' on penalties' :
         e.k === 'goal' ? '⚽ ' + e.min + ' ' + (e.name || 'Goal') + (e.pen ? ' (pen)' : '') + (e.og ? ' (og)' : '') + ' · ' + sc :
         '🟥 ' + e.min + ' ' + (e.name || 'Red card') + (e.side >= 0 ? ' (' + names[e.side] + ')' : '');
     const ours = e.k === 'goal' && celt >= 0 && e.side >= 0 ? e.side === celt : null;
@@ -5299,7 +5407,13 @@ function goalMarkers() {
         border: ours !== null ? '0' : '1px solid rgba(128,128,128,.4)' });
     }
     const before = posts[idx][0];
-    if (el.nextElementSibling !== before) before.before(el);
+    gaps.set(before, (gaps.get(before) || []).concat(el));
+  });
+  // (3.40) a gap's bars go in as one lot, each moved only if it's out of place: two before the same post used to swap places at every
+  // look, which woke the page watcher, which looked again, for as long as the page was open
+  gaps.forEach((bars, post) => {
+    let next = post;
+    (asc ? bars.reverse() : bars).forEach(el => { if (el.nextElementSibling !== next) next.before(el); next = el; });
   });
   // (3.36) a goal that's taken off again (VAR) takes its bar with it
   document.querySelectorAll('[data-kds-gm]').forEach(x => { if (!keep.has(x.dataset.kdsGm)) x.remove(); });
@@ -6219,7 +6333,7 @@ function formMonths(league, ids) {
 // those from before the game in between): it has once a team has played more there than after its game before this one (tableForm).
 async function tableLive(t, again) {
   if (!t || tableBbc[t.league] || spoilOn()) return null;
-  const evs = (await tableDay(t.league)).filter(e => /^(in|post)$/.test(e.state) && !espnOff(e.detail));
+  const evs = (await tableDay(t.league)).filter(e => /^(in|post)$/.test(e.state) && !evOff(e));
   if (!evs.length) return null;
   const n = x => parseInt(x) || 0, gp = {};
   t.groups.forEach(g => g.rows.forEach(r => { gp[r.id] = n(r.gp); }));
@@ -6710,7 +6824,7 @@ async function euroGames(league, ids) {
   return s.games.map(g => {
     const e = fresh[g[0]], sc = id => { const t = e && (e.teams || []).find(x => String(x.id) === id); return t ? parseInt(t.score, 10) || 0 : 0; };
     // ((3.36) a postponed one is still to be played)
-    const o = e && e.state !== 'pre' && !espnOff(e.detail) ? { state: e.state, hg: sc(g[2]), ag: sc(g[3]) } : { state: g[6] === 'off' ? 'pre' : g[6], hg: +g[4] || 0, ag: +g[5] || 0 };
+    const o = e && e.state !== 'pre' && !evOff(e) ? { state: e.state, hg: sc(g[2]), ag: sc(g[3]) } : { state: g[6] === 'off' ? 'pre' : g[6], hg: +g[4] || 0, ag: +g[5] || 0 };
     return Object.assign(o, { h: g[2], a: g[3], start: g[1], gone: o.state === 'in' ? euroGone(e, g[1]) : 0 });
   });
 }
@@ -7193,7 +7307,9 @@ function openTable() {
     // League One / Two (the BBC's tables): ESPN has only their cup games, so the BBC's league form alone
     const id = /^bbc:/.test(r.id) ? '' : r.id;
     const [res, fx] = id ? await Promise.all([celticSched('res', false, id), celticSched('fx', false, id)]) : [null, null];
-    const games = [...((res || {}).games || []), ...((fx || {}).games || [])].filter((g, k, a) => a.findIndex(x => x.id === g.id) === k);
+    const games = [...((res || {}).games || []), ...((fx || {}).games || [])].filter((g, k, a) => a.findIndex(x => x.id === g.id) === k)
+      .filter(g => !spoilOn() || String(g.oppId) !== '256' || g.start > Date.now());   // ((3.40) theirs against Celtic gave the score away)
+    await schedNow(games, r.name);
     const where = g => g.neutral ? ' (N)' : g.home ? ' (H)' : ' (A)';
     const row = (g, mark, cls, score) => { const w = celticWhen(g.start);
       return `<div class="g"><span class="r ${cls}">${mark}</span><span class="dt">${moreEsc(w.wd + ' ' + w.day + ' ' + w.mon)}</span>` +
@@ -7205,7 +7321,7 @@ function openTable() {
     const r0 = S && S.t0.groups.flatMap(g => g.rows).find(x => x.id === r.id);
     const pc = r0 && tablePace(S.t0, r0);
     if (pc) html += `<div class="pace">On course for <b>${pc.end} pts</b> <i>· ${pc.ppg.toFixed(2)} a game · ${pc.left} ${pc.left === 1 ? 'game' : 'games'} left</i></div>`;
-    if (on.length) html += '<h5>On now</h5>' + on.map(g => row(g, '●', 'on', g.us + '-' + g.them + (g.clock ? ' ' + g.clock : ''))).join('');
+    if (on.length) html += '<h5>On now</h5>' + on.map(g => row(g, '●', 'on', (g.us === '' ? '' : g.us + '-' + g.them) + (g.clock ? ' ' + g.clock : ''))).join('');
     if (done.length) html += '<h5>Last ' + done.length + '</h5>' + done.map(g => { const r2 = celticWdl(g); return row(g, r2, r2, g.us + '-' + g.them); }).join('');
     else if (form && (form[r.id] || []).length) html += '<h5>League form, oldest first</h5><div class="fo">' + form[r.id].map(f => `<i class="${f[0]}">${f[0]}</i>`).join('') +
       '</div>' + (id ? '' : '<div class="none">Their results and fixtures aren\'t in ESPN\'s data for this league.</div>');
@@ -7376,15 +7492,15 @@ function celticSched(kind, fresh, team) {
       const c = (e.competitions || [])[0] || {};
       const us = (c.competitors || []).find(x => String((x.team || {}).id) === team);
       const them = (c.competitors || []).find(x => x !== us);
-      const st = (c.status || e.status || {});
-      if (!us || !them || espnState(st) === 'off') return null;   // (3.36) postponed: no 0-0 draw
+      const st = (c.status || e.status || {}), state = espnState(st, Date.parse(e.date));
+      if (!us || !them || state === 'off') return null;   // (3.36) postponed: no 0-0 draw
       const score = x => x.score == null ? '' : typeof x.score === 'object' ? (x.score.displayValue ?? '') : String(x.score);
       const league = (e.league || {}).slug || '';
       return { id: e.id, start: Date.parse(e.date), timeValid: e.timeValid !== false, league,
         comp: celticComp(league, (e.league || {}).shortName || (e.league || {}).name), round: (e.seasonType || {}).name || '',
         home: us.homeAway === 'home', neutral: !!c.neutralSite, opp: (them.team || {}).displayName || '',
         oppId: String((them.team || {}).id || ''), us: score(us), them: score(them), won: us.winner === true, lost: them.winner === true,
-        state: (st.type || {}).state || 'pre', detail: (st.type || {}).shortDetail || '', clock: st.displayClock || '',
+        state, detail: (st.type || {}).shortDetail || '', clock: st.displayClock || '',
         venue: ((c.venue || {}).fullName || ''), note: ((c.notes || [])[0] || {}).text || '' };
     }).filter(Boolean);
     const t = { at: Date.now(), season: (d.season || {}).displayName || '', games };
@@ -7397,7 +7513,7 @@ function celticSched(kind, fresh, team) {
       if (g.start > Date.now() || g.start < Date.now() - 12 * 36e5 || [...games, ...(was.res ? was.res.games : [])].some(x => x.id === g.id)) continue;
       const e = (await Promise.all(espnDates(g.start).map(y => espnDay(g.league, y).catch(() => [])))).flat().find(x => x.id === g.id);
       const a = e && e.teams.find(x => String(x.id) === team), b = e && e.teams.find(x => x !== a);
-      if (a && b && !espnOff(e.detail)) left.push(Object.assign({}, g, { us: String(a.score ?? ''), them: String(b.score ?? ''), won: a.win === true, lost: b.win === true,
+      if (a && b && !evOff(e)) left.push(Object.assign({}, g, { us: String(a.score ?? ''), them: String(b.score ?? ''), won: a.win === true, lost: b.win === true,
         state: e.state, detail: e.detail, clock: e.clock }));
     }
     delete celticWait[wk];
@@ -7419,6 +7535,21 @@ const schedGames = (fx, res) => {
   [fx, res].filter(Boolean).sort((a, b) => b.at - a.at).forEach(t => t.games.forEach(g => { if (!by[g.id] || rank[g.state] > rank[by[g.id].state]) by[g.id] = g; }));
   return Object.values(by);
 };
+// (3.40) the games that are on, with the score, minute and half time the ☰ badge has (the BBC, then ESPN's scoreboard): the schedule can
+// be ten minutes old, and while a game's on ESPN leaves the score out of it every other minute. team: whose games they are
+async function schedNow(games, team = 'Celtic') {
+  const now = Date.now();
+  await Promise.all(games.filter(g => g.timeValid && g.state !== 'post' && g.start <= now + 6e4 && g.start > now - 200 * 6e4).map(async g => {
+    const found = await findScore(g.home ? team : g.opp, g.home ? g.opp : team, g.start, espnDates(g.start), [g.league]).catch(() => null);
+    const w = found && espnWords(found);
+    if (!w || w[2] == null || w[2] === '') return;
+    const [us, them] = g.home ? [w[2], w[3]] : [w[3], w[2]], pens = w[4] && w[4].pens, won = w[1] === 'done' && wonSide(w) * (g.home ? 1 : -1);
+    const words = pens ? 'Pens ' + (g.home ? pens : [pens[1], pens[0]]).join('-') : w[0];
+    Object.assign(g, { us: String(us), them: String(them), won: won > 0, lost: won < 0, state: w[1] === 'live' ? 'in' : 'post', detail: words, clock: words, found: now });
+  }));
+  // true: nothing on that's only as the schedule has it
+  return !games.some(g => g.state === 'in' && g.found !== now);
+}
 // W / D / L for a finished game (a shoot-out or extra time decides it: ESPN marks the winner)
 const celticWdl = g => g.won ? 'W' : g.lost ? 'L' : (Number(g.us) > Number(g.them) ? 'W' : Number(g.us) < Number(g.them) ? 'L' : 'D');
 // a time in the zone picked in Settings (kick-off times): parts for the rows
@@ -7657,11 +7788,12 @@ function celticCard(g, mine = 'Celtic') {
   box.className = 'next';
   const name = (n, us) => { const t = document.createElement('div'); t.className = 'tm';
     t.append(crestOrGap(us ? 'Celtic' : n, g.league, true), swapText(us ? mine : n)); return t; };
-  box.innerHTML = `<div class="lbl${live ? ' live' : ''}">${live ? '● Live · ' + moreEsc(g.detail || g.clock) : 'Next game'}</div>` +
+  box.innerHTML = `<div class="lbl${live ? ' live' : ''}">${live ? '● ' + (espnOff(g.detail) ? '' : 'Live · ') + moreEsc(celticSays(g)) : 'Next game'}</div>` +
     '<div class="teams"></div><div class="info"></div>';
   const mid = document.createElement('div');
-  mid.className = 'mid' + (live ? '' : ' v');
-  mid.textContent = live ? (ourSide ? g.us + ' - ' + g.them : g.them + ' - ' + g.us) : 'v';
+  const scored = live && g.us !== '';   // ((3.40) no score to be had: v, not a dash on its own)
+  mid.className = 'mid' + (scored ? '' : ' v');
+  mid.textContent = scored ? (ourSide ? g.us + ' - ' + g.them : g.them + ' - ' + g.us) : 'v';
   box.querySelector('.teams').append(name(g.opp, ourSide), mid, name(g.opp, !ourSide));
   box.querySelector('.info').innerHTML = `<b>${moreEsc(g.comp)}</b>${celticRound(g) ? ' · ' + moreEsc(celticRound(g)) : ''}<br>${moreEsc(w.wd + ' ' + w.day + ' ' + w.mon)} · ${g.timeValid ? moreEsc(w.time) : 'time to be confirmed'}` +
     (g.timeValid && w.uk ? ` <span class="uk">${moreEsc(w.uk)}</span>` : '') +
@@ -7679,6 +7811,7 @@ function celticForm(done) {
   return f;
 }
 // a line in a list of games: the day, the opponent (H) / (A), the competition, then the kick-off or the score (Celtic's goals first)
+const celticSays = g => spoilOn() ? hidePens(g.detail || g.clock) : g.detail || g.clock;
 function celticLine(g) {
   const w = celticWhen(g.start);
   const row = document.createElement('div');
@@ -7697,8 +7830,8 @@ function celticLine(g) {
     : `<span class="r ko">${g.timeValid ? moreEsc(w.time) : 'TBC'}</span>` + (g.timeValid && w.uk ? `<span class="uk">${moreEsc(w.uk)}</span>` : '');
   else {
     const x = celticWdl(g.state === 'in' ? Object.assign({}, g, { won: false, lost: false }) : g);   // live: how it stands now
-    sc.innerHTML = `<span class="r ${x}">${moreEsc(g.us + '-' + g.them)}</span>` +
-      `<span class="in">${g.state === 'in' ? '<i class="dot">●</i> ' + moreEsc(g.detail || g.clock) : /AET|Pen|Awarded/i.test(g.detail) ? moreEsc(g.detail) : ''}</span>`;
+    sc.innerHTML = (g.us === '' ? '' : `<span class="r ${x}">${moreEsc(g.us + '-' + g.them)}</span>`) +
+      `<span class="in">${g.state === 'in' ? '<i class="dot">●</i> ' + moreEsc(celticSays(g)) : /AET|Pen|Awarded/i.test(g.detail) ? moreEsc(celticSays(g)) : ''}</span>`;
   }
   return row;
 }
@@ -8046,7 +8179,7 @@ function openCeltic() {
           };
         }
       } else {
-        if (/pen/i.test(g.detail) && g.note) row.title = g.note;
+        if (/pen/i.test(g.detail) && g.note && !spoilOn()) row.title = g.note;
         if (cfg.predict) { if (g.state === 'post') predSettle(g.id, g.us, g.them); sc.insertAdjacentHTML('beforeend', predShort(g.id)); }
       }
       body.append(row);
@@ -8057,15 +8190,22 @@ function openCeltic() {
   refsGet().then(t => { refs = t; if (t && host.isConnected && fx) drawTop(); });
   root.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { st.tab = b.dataset.t; save('kdsCelticPick', st); drawList(); });
   // a game on now, or kicking off soon: asked again every minute while the board is open
-  const tick = fresh => Promise.all([celticSched('fx', fresh), celticSched('res', fresh)]).then(([a, b]) => {
+  const tick = fresh => Promise.all([celticSched('fx', fresh), celticSched('res', fresh)]).then(async ([a, b]) => {
     if (!host.isConnected) return;
     fx = a || fx; res = b || res;
+    // (3.40) its score comes from where the ☰ badge has it (if that takes a while, the board's drawn first and again when it's in);
+    // the schedules themselves are only asked for every minute if it can't be found there
+    let sure = false, drawn = false;
+    const look = schedNow(games()).then(x => { sure = x; if (drawn && host.isConnected) draw(); }).catch(() => {});
+    await Promise.race([look, new Promise(r => setTimeout(r, 2500))]);
+    if (!host.isConnected) return;
+    drawn = true;
     // (2.43) my predictions settled from the results
     if (cfg.predict && res) { const mine = predAll(); games().forEach(g => { if (mine[g.id] && g.state === 'post') predSettle(g.id, g.us, g.them); }); }
     draw();
     const hot = games().some(g => g.state === 'in' || (g.state === 'pre' && Math.abs(g.start - Date.now()) < 20 * 6e4));
     clearTimeout(timer);
-    timer = setTimeout(() => { if (document.hidden) tick(false); else tick(hot); }, hot ? 6e4 : 5 * 6e4);
+    timer = setTimeout(() => { tick(hot && !sure && !document.hidden); }, hot ? 6e4 : 5 * 6e4);
   });
   document.body.appendChild(host);
   drawList();
@@ -9182,8 +9322,13 @@ let plink = null, plinkWait = null;
 const plinkPlain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ø/g, 'o').replace(/Ø/g, 'O').replace(/æ/g, 'ae').replace(/ß/g, 'ss');
 function plinkBuild(lists) {
   const map = {};
+  // (3.41) small words in a name with or without their capitals: ESPN has "Joel Van Den Berg", posters write "Joel van den Berg"
+  const small = (form, how) => { let n = 0; return form.replace(/(?<![\p{L}\d-])(?:van|von|den|der|de|del|della|di|da|do|dos|du|la|le|el|al|ten|ter)(?=\s)/giu,
+    w => how(w.toLowerCase(), n++)); };
+  const cap = w => w[0].toUpperCase() + w.slice(1);
   const add = (form, p) => { form = String(form || '').trim(); if (form.length < 2) return;
-    [form, plinkPlain(form), form.replace(/^Mc([a-z])/, (m, c) => 'Mc' + c.toUpperCase())].forEach(f => { if (!map[f]) map[f] = p; }); };
+    [form, plinkPlain(form), form.replace(/\bMc([a-z])/g, (m, c) => 'Mc' + c.toUpperCase())].forEach(f =>
+      [f, small(f, w => w), small(f, (w, n) => n ? w : cap(w)), small(f, cap)].forEach(g => { if (!map[g]) map[g] = p; })); };
   const seen = {};
   lists.flatMap(t => t.players || []).forEach(p => {
     if (seen[p.id] || playersAway.includes(playerSlug(p.name))) return;
@@ -9217,7 +9362,8 @@ async function playerLinks() {
       openPlayer(s.dataset.kdsPl, s.dataset.kdsPlName);
     }, true);
   }
-  const skip = 'a, cite, code, .codebox, script, style, button, textarea, mark, [data-kds-pl], [data-kds-spoil], [data-kds-qhead], kds-fixtures, .signature, #qr_postform';
+  // (3.41) in a highlighted word too ("Hogh" is one of mine), just not in what Find in this thread has marked
+  const skip = 'a, cite, code, .codebox, script, style, button, textarea, mark[data-kds-find], [data-kds-pl], [data-kds-spoil], [data-kds-qhead], kds-fixtures, .signature, #qr_postform';
   document.querySelectorAll('div.post[id^="p_"] .content:not([data-kds-pl-done])').forEach(c => {
     c.dataset.kdsPlDone = '1';
     if (c.closest('#qr_postform')) return;
@@ -9938,6 +10084,10 @@ function quoteShort() {
         'background-color': over ? bg : 'transparent' }
         : { position: 'static', width: '100%', 'background-color': 'transparent' });
       more.textContent = shut ? 'Show full quote' : 'Show less';
+      // (3.41) shut, it's always straight in the quote: the forum's JS makes the box round the words position: relative, so in Classic
+      // "the quote's foot" was the foot of all its words, out of sight below the cut (the user's screenshot)
+      const home = over && !shut ? body : q;
+      if (more.parentNode !== home) home.append(more);
     };
     q.kdsQopen = () => { if (q.dataset.kdsQlong === 'shut') fold(false); };
     more.addEventListener('click', e => {
@@ -9947,7 +10097,6 @@ function quoteShort() {
       if (shut && q.getBoundingClientRect().top < 0) q.scrollIntoView({ block: 'start' });
     });
     fold(true);
-    (over ? body : q).append(more);
   });
 }
 
@@ -10478,7 +10627,7 @@ function buildFixtures(box, items) {
   }
   let coupon = null;
   // real scores for games that have started (open days and picks only), every minute while any is on
-  let asking = false, asked = 0;
+  let asking = false, asked = 0, askedOff = 0;
   async function espnScores(force) {
     if (asking || (!force && Date.now() - asked < 55e3) || document.hidden) return;
     asking = true;
@@ -10508,6 +10657,17 @@ function buildFixtures(box, items) {
       };
       const left = await ask(want, g => [ymdOf(new Date(g.start))], ymd => bbcDay(ymd));
       await ask(left, g => espnDates(g.start).map(d => g.league + '|' + d), job => espnDay(...job.split('|')));
+      // (3.41) one that's been called off says so before kick-off too (it said "in 1h 15m"). The BBC's day has them all: looked at with the games
+      // that are on, else when the list is opened and every ten minutes
+      const today = ymdOf(new Date()), off = matches.filter(g => g.start > now + 5 * 6e4 && ymdOf(new Date(g.start)) === today && !g.live && (picked.has(g.key) || !g.row.closest('.shut')));
+      if (off.length && (force || now - askedOff > 10 * 6e4 || want.some(g => ymdOf(new Date(g.start)) === today))) {
+        askedOff = now;
+        const events = await bbcDay(today);
+        off.forEach(g => {
+          const found = espnFindGame(events, g.home, g.away, +g.start);
+          if (found && found.ev.state === 'post' && espnOff(found.ev.detail)) { g.found = found; g.live = espnWords(found); }
+        });
+      }
     } finally {
       asking = false;
     }
@@ -10542,21 +10702,22 @@ function buildFixtures(box, items) {
     matches.forEach(g => {
       const [words, kind, hs, as] = g.live || status(g);
       if (hs != null && hs !== '') {
-        const side = (nodes, mine, theirs) => {
-          const e = make('span', kind === 'done' && mine !== theirs ? (+mine > +theirs ? 'win' : 'lose') : '');
+        const won = kind === 'done' ? wonSide(g.live) : 0;
+        const side = (nodes, mine) => {
+          const e = make('span', won ? (won === mine ? 'win' : 'lose') : '');
           e.append(...nodes);
           return e;
         };
         const line = g.row.querySelector('.teams');
         line.textContent = '';
-        line.append(side([...crestTeam(g.home, g.league, true), ' ' + hs], hs, as), make('span', 'vs', ' v '),
-          side([as + ' ', ...crestTeam(g.away, g.league, true)], as, hs));
+        line.append(side([...crestTeam(g.home, g.league, true), ' ' + hs], 1), make('span', 'vs', ' v '),
+          side([as + ' ', ...crestTeam(g.away, g.league, true)], -1));
         if (g.pickTeams) {
           g.pickTeams.textContent = '';
           g.pickTeams.append(...crestTeam(g.home, g.league, true), ' ' + hs + ' v ' + as + ' ', ...crestTeam(g.away, g.league, true));
         }
         // (2.33) Rangers dropped points: a :lolhuns: after the finished game, in the list and in My picks
-        if (kind === 'done' && huntsDropped(g.home, g.away, hs, as)) {
+        if (kind === 'done' && huntsDropped(g.home, g.away, won)) {
           line.append(lolhunsImg());
           if (g.pickTeams) g.pickTeams.append(lolhunsImg());
         }
@@ -10565,9 +10726,10 @@ function buildFixtures(box, items) {
       st.textContent = words + ' ›';
       st.className = 'st' + (kind === 'live' ? ' live' : '');
       const date = g.start.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-      const words2 = kind === 'live' ? g.teams + ' score' : kind === 'done' ? g.teams + ' highlights ' + date : g.teams + ' ' + date;
+      const over = kind === 'done' && !espnOff(words);
+      const words2 = kind === 'live' ? g.teams + ' score' : over ? g.teams + ' highlights ' + date : g.teams + ' ' + date;
       st.href = 'https://www.google.com/search?q=' + encodeURIComponent(words2);
-      st.title = kind === 'live' ? 'Check the score' : kind === 'done' ? 'Find highlights' : 'Fixture on Google';
+      st.title = kind === 'live' ? 'Check the score' : over ? 'Find highlights' : 'Fixture on Google';
       g.row.classList.toggle('done', kind === 'done');
       if (g.pick && g.pick.isConnected) { g.pick.textContent = words; g.pick.className = 'st' + (kind === 'live' ? ' live' : ''); }
     });
@@ -10629,7 +10791,10 @@ function gameDetails(box, found, looked) {
   const head = [];
   if (ev.comp) head.push(ev.comp);
   if (ev.half) head.push('HT ' + ev.half[h] + '-' + ev.half[a]);
-  if (ev.state === 'in' && ev.clock && !/^HT$/i.test(ev.clock)) head.push(ev.clock);
+  const [words, , , , tie] = espnWords(found) || [''];
+  if (tie) head.push('after 90 minutes ' + tie.reg.join('-'));   // (3.40)
+  if (ev.state === 'in' && ev.clock && !/^HT$/i.test(ev.clock)) head.push(words);
+  else if (tie && tie.pens) head.push(words);
   if (head.length) box.append(make('div', 'mh', head.join(' · ')));
   // own goals are listed under the team they count for
   const lines = [[], []];
@@ -10732,9 +10897,10 @@ const betShort = (code, home, away) => ({ H: home, D: 'Draw', A: away, O: 'Over 
 // 'losing' (still being played), 'void' (postponed), '' (not started or no score yet)
 function betState(code, words) {
   if (!code || !words) return '';
-  const [, kind, hs, as] = words;
+  const [, kind, hs, as, tie] = words;
   if (hs == null || hs === '') return kind === 'done' && /postpon|cancel|abandon|void/i.test(words[0]) ? 'void' : '';
-  const h = +hs, a = +as, done = kind === 'done', both = h > 0 && a > 0, total = h + a;
+  // (3.40) a cup tie that goes to extra time: settled on the score after 90 minutes, as a bookie does
+  const [h, a] = tie ? tie.reg : [+hs, +as], done = kind === 'done' || !!tie, both = h > 0 && a > 0, total = h + a;
   const now = ok => done ? (ok ? 'won' : 'lost') : (ok ? 'winning' : 'losing');
   if (code === 'H') return now(h > a);
   if (code === 'D') return now(h === a);
@@ -10791,13 +10957,16 @@ let pickTest = 0;   // time a Settings test note ends
 const noteScores = {};   // pick key -> [words, kind, hs, as] from the BBC / ESPN
 const noteFound = {};    // pick key -> the game found (for the ▾ details)
 const noteOpen = new Set();   // picks whose ▾ details are open (kept while the note redraws)
-let noteAsked = 0, noteBusy = false;
-async function noteFetch(games) {
+let noteAsked = 0, noteSoon = 0, noteBusy = false;
+async function noteFetch(games, shown) {
   if (noteBusy || Date.now() - noteAsked < 50e3 || document.hidden) return;
   const now = Date.now();
-  const want = games.filter(p => p.home && p.start <= now && p.start > now - 3 * 864e5 &&
+  // (3.41) and every five minutes the ones kicking off within the hour, or later today while some are on show: they may have been called off
+  const soon = now - noteSoon > 5 * 6e4;
+  const want = games.filter(p => p.home && p.start <= now + (soon ? (shown ? 12 : 1) * 36e5 : 0) && p.start > now - 3 * 864e5 &&
     !(noteScores[p.key] && noteScores[p.key][1] === 'done'));
   if (!want.length) return;
+  if (soon) noteSoon = now;
   noteBusy = true;
   noteAsked = now;
   try {
@@ -10851,12 +11020,14 @@ function picksReminder(test) {
     games.forEach(p => { p.words = noteScores[p.key]; });
     const shown = games.filter(p => {
       const mins = (p.start - Date.now()) / 6e4;
-      return mins <= 60 && mins > -(p.bet ? 150 : 115) && !gone.includes(p.key);
+      // (3.40) a game that's still on, or went to extra time, stays longer
+      const late = p.words && (p.words[1] === 'live' || p.words[4]);
+      return mins <= 60 && mins > -(late ? 200 : p.bet ? 150 : 115) && !gone.includes(p.key);
     }).sort((a, b) => a.start - b.start);
     everyGame.push(...games.filter(p => p.bet || shown.includes(p)));
     if (shown.length) lists.push({ url: list.url, games: games.filter(p => p.bet), shown });
   });
-  if (!test) noteFetch(everyGame);
+  if (!test) noteFetch(everyGame, lists.length);
   if (!lists.length) { if (host) host.remove(); return; }
   if (test && host) host.remove(), host = null;
   if (!host) {
@@ -11090,14 +11261,17 @@ async function goalWatch() {
   goalBusy = true;
   try {
     const now = Date.now();
-    const on = start => start && start <= now + 6e4 && start > now - 150 * 6e4;
+    // (3.40) extra time and a shoot-out end up to some 170 minutes after kick-off: a game that isn't over is watched for 200
+    const recent = o => { Object.keys(o).forEach(k => { if (now - (o[k].at || 0) > 864e5) delete o[k]; }); return o; };
+    const seen = recent(load('kdsGoalSeen', {}));
+    const on = (start, key) => start && start <= now + 6e4 && start > now - ((seen[key] || {}).ft ? 150 : 200) * 6e4;
     const watch = [];   // {key, home, away, start, leagues, celtic: 'h' / 'a', bet, list}
     if (cfg.goalCeltic) {
       const [fx, res] = await Promise.all([celticSched('fx'), celticSched('res')]);
-      const seen = {};
+      const once = {};
       [...(fx ? fx.games : []), ...(res ? res.games : [])].forEach(g => {
-        if (seen[g.id] || !on(g.start) || !g.timeValid) return;
-        seen[g.id] = 1;
+        if (once[g.id] || !on(g.start, 'c' + g.id) || !g.timeValid) return;
+        once[g.id] = 1;
         watch.push({ key: 'c' + g.id, home: g.home ? 'Celtic' : g.opp, away: g.home ? g.opp : 'Celtic', start: g.start,
           leagues: [g.league], celtic: g.home ? 'h' : 'a' });
       });
@@ -11109,12 +11283,10 @@ async function goalWatch() {
         return { key: 'p' + thread + '|' + key, pick: key, home: h, away: a, start, leagues: league && league !== 'all' ? [league] : [],
           bet: bets[key], list: thread, url: list.url };
       });
-      watch.push(...games.filter(p => p.home && p.away && on(p.start) &&
+      watch.push(...games.filter(p => p.home && p.away && on(p.start, p.key) &&
         !watch.some(w => w.celtic && Math.abs(w.start - p.start) < 3 * 36e5 && teamLike('Celtic', { names: [p.home, p.away] }) >= 0.75)));
     });
     if (!watch.length) return;
-    const seen = load('kdsGoalSeen', {});
-    Object.keys(seen).forEach(k => { if (now - (seen[k].at || 0) > 864e5) delete seen[k]; });
     const results = await Promise.all(watch.map(async w => {
       try { const found = await findScore(w.home, w.away, w.start, espnDates(w.start), w.leagues); return [w, found, found && espnWords(found)]; }
       catch (e) { return [w, null, null]; }
@@ -11124,11 +11296,18 @@ async function goalWatch() {
       if (!words || words[2] == null || words[2] === '') return;
       const hs = +words[2], as = +words[3], done = words[1] === 'done';
       const was = seen[w.key];
+      // (3.42) a score that goes down is a goal ruled out, or a copy of the scores a little older than the last page's: only believed once
+      // it has stayed down for 40 seconds (or the game's over)
+      if (was && !done && (hs < was.h || as < was.a) && now - (was.low = was.low || now) < 4e4) { was.at = now; return; }
       const b = w.bet ? betsState(w.bet, words) : '';
-      seen[w.key] = { h: hs, a: as, b, ft: done, at: now };
+      seen[w.key] = { h: hs, a: as, b, ft: done, at: now, who: [goalScorer(found, 'h'), goalScorer(found, 'a')] };
       if (!was) return;   // first look: just noted
       const home = swapText(w.home), away = swapText(w.away);
       const minute = words[1] === 'live' ? words[0] : '';
+      // (3.42) ruled out: its own pop-up said "goal" a minute or two ago
+      if (!w.celtic || !spoilOn()) [[home, was.h - hs], [away, was.a - as]].forEach(([name, less], i) => {
+        if (less > 0) goalCard({ icon: '🚫', head: 'Goal ruled out · ' + name, line: goalLine(home, away, hs, as, ''), small: (was.who || [])[i] || minute, url: w.url });
+      });
       // goals, side by side
       [['h', hs - was.h], ['a', as - was.a]].forEach(([side, more]) => {
         if (more <= 0) return;
@@ -11142,6 +11321,7 @@ async function goalWatch() {
         } else goalCard({ kind: '', head: 'Goal' + (more > 1 ? 's' : '') + ' · ' + name, line: goalLine(home, away, hs, as, side),
           small: scorer || minute, url: w.url });
       });
+      if (w.list && was.b === 'won' && b !== 'won') seen['a' + w.list] = { at: 0 };   // (3.42) won by a goal that was ruled out: the acca can come in again
       // a bet coming in or going down
       if (w.bet && b !== was.b && (b === 'won' || b === 'lost'))
         goalCard({ kind: b, icon: b === 'won' ? '✓' : '✗', head: 'Bet ' + b, line: goalLine(home, away, hs, as, ''),
@@ -11149,11 +11329,14 @@ async function goalWatch() {
       // Celtic's full time
       if (w.celtic && done && !was.ft && !spoilOn()) {
         const us = w.celtic === 'h' ? hs : as, them = w.celtic === 'h' ? as : hs;
-        const r = us > them ? 'won' : us < them ? 'lost' : '';
+        // (3.40) a shoot-out decides it (said "draw")
+        const pens = words[4] && words[4].pens, r = wonSide(words) * (w.celtic === 'h' ? 1 : -1);
         // (2.43) and how my prediction went
         const p = cfg.predict && predSettle(w.key.slice(1), us, them);
-        goalCard({ kind: r, icon: us > them ? '🍀' : '⏱', head: 'Full time' + (us > them ? ' · Celtic win' : us < them ? ' · Celtic lose' : ' · draw'),
-          line: goalLine(home, away, hs, as, ''), small: p && p.ft ? 'My prediction ' + p.us + '-' + p.them + ': ' + predWords[predGrade(p)] : '' });
+        goalCard({ kind: r > 0 ? 'won' : r < 0 ? 'lost' : '', icon: r > 0 ? '🍀' : '⏱', head: (words[4] && !pens ? 'After extra time' : 'Full time') +
+          (r > 0 ? ' · Celtic win' : r < 0 ? ' · Celtic lose' : ' · draw'), line: goalLine(home, away, hs, as, ''),
+          small: [pens && (r ? (wonSide(words) > 0 ? home : away) + ' won ' : '') + Math.max(...pens) + '-' + Math.min(...pens) + ' on penalties',
+            p && p.ft && 'My prediction ' + p.us + '-' + p.them + ': ' + predWords[predGrade(p)]].filter(Boolean).join(' · ') });
       }
       if (w.list && w.bet) (settled[w.list] = settled[w.list] || []).push([b, was.b]);
     });
@@ -11179,7 +11362,8 @@ async function goalWatch() {
       seen['a' + list] = { at: now };
       goalCard({ kind: 'won', icon: '🏆', head: 'Acca won!', line: all.length + ' bets all in', url: l.url });
     }
-    save('kdsGoalSeen', seen);
+    // (the line-ups and Rangers cards note theirs in the same place, maybe while this was waiting for the scores)
+    save('kdsGoalSeen', recent(Object.assign(load('kdsGoalSeen', {}), seen)));
   } finally { goalBusy = false; }
 }
 // ---------- Celtic's TV channel (2.60) ----------
@@ -11230,7 +11414,7 @@ async function tvCheck(force) {
         const celt = { names: ['Celtic'] };
         soon.forEach(g => {
           const them = { names: [g.opp] };
-          const ok = (teamLike(t.home, celt) >= 0.5 && teamLike(t.away, them) >= 0.5) || (teamLike(t.away, celt) >= 0.5 && teamLike(t.home, them) >= 0.5);
+          const ok = (teamLike(t.home, celt) >= 0.5 && teamSame(t.away, them) >= 0.5) || (teamLike(t.away, celt) >= 0.5 && teamSame(t.home, them) >= 0.5);
           if (!ok) return;
           const was = all[g.id];
           if (!was || was.ch !== t.ch || was.url !== url) found = true;
@@ -11310,7 +11494,9 @@ async function fabScore() {
     if (now0) {
       const g = now0;
       let words = null;
-      if (g.start > now - 150 * 6e4 && g.state !== 'post') {
+      const over = fabFound && fabFound.id === g.id && fabFound.words && fabFound.words[1] === 'done';
+      // (3.40) up to 200 minutes after kick-off if it isn't over yet (extra time, penalties)
+      if (g.start > now - (over ? 150 : 200) * 6e4 && g.state !== 'post') {
         if (!fabFound || fabFound.id !== g.id || now - fabFound.at > 55e3) {
           try {
             const home = g.home ? 'Celtic' : g.opp, away = g.home ? g.opp : 'Celtic';
@@ -11320,14 +11506,14 @@ async function fabScore() {
         }
         words = fabFound.words;
       // (3.36) only once it said the game was over: a last look from just before full time stood there for hours
-      } else if (fabFound && fabFound.id === g.id && fabFound.words && fabFound.words[1] === 'done') words = fabFound.words;
+      } else if (over) words = fabFound.words;
       let us, them, state, clock;
       if (words && words[2] != null && words[2] !== '') {
         const hs = words[2], as = words[3];
         [us, them] = g.home ? [hs, as] : [as, hs];
         state = words[1] === 'live' ? 'in' : 'post';
         clock = words[0];
-      } else if (g.state !== 'pre' && g.us !== '') {
+      } else if (g.state !== 'pre' && g.us !== '' && !(words && espnOff(words[0]))) {
         us = g.us; them = g.them; state = g.state; clock = g.state === 'in' ? (/^HT$/i.test(g.detail) ? 'HT' : g.clock) : g.detail;
       }
       if (spoilOn() && state === 'in') return fabPaint(/^HT$/i.test(clock || '') ? 'HT' : '● LIVE', '#c62828', vs(g));
@@ -11336,8 +11522,11 @@ async function fabScore() {
         '#c62828', vs(g));
       if (state === 'post') {
         if (/postpon|cancel|abandon/i.test(clock || '')) return fabPaint('');
-        const r = g.won ? 'W' : g.lost ? 'L' : +us > +them ? 'W' : +us < +them ? 'L' : 'D';
-        return fabPaint((/AET|pen/i.test(clock || '') ? 'AET ' : 'FT ') + us + '-' + them, { W: '#01874A', D: '#9a7a14', L: '#b3392f' }[r], vs(g));
+        // (3.40) settled on penalties: "0-0 (4-2 pens)", in the winner's colour before ESPN's list says who won
+        const pens = words && words[4] && words[4].pens, so = pens && (g.home ? pens : [pens[1], pens[0]]);
+        const won = so ? so[0] - so[1] : g.won ? 1 : g.lost ? -1 : us - them;
+        return fabPaint(so ? us + '-' + them + ' (' + so.join('-') + ' pens)' : (/AET|pen/i.test(clock || '') ? 'AET ' : 'FT ') + us + '-' + them,
+          won > 0 ? '#01874A' : won < 0 ? '#b3392f' : '#9a7a14', vs(g));
       }
       if (g.start > now - 150 * 6e4 && !(words && espnOff(words[0]))) return fabPaint('⚽ Kick-off', '', vs(g));
     }
@@ -11449,8 +11638,10 @@ function onlyApply() {
   r.querySelector('.nx').style.display = links.some(u => offset(u) > here) ? '' : 'none';
   r.querySelector('.tx').innerHTML = 'Only <b>' + moreEsc(swapText(o.name)) + '</b>\u2019s posts' +
     '<i>' + (shown ? shown + (shown === 1 ? ' post' : ' posts') + ' on this page' : 'None on this page') + '</i>';
-  const first = list[0].post;
-  if (host.nextElementSibling !== first || !host.isConnected) first.before(host);
+  // (3.40) sideways: above the row's own bar (in among the cards it couldn't be seen, nor its Show all)
+  const first = list[0].post, track = first.closest('[data-kds-side=track]'), over = track && track.previousElementSibling;
+  const spot = over && over.matches('kds-side') ? over : track || first;
+  if (host.nextElementSibling !== spot || !host.isConnected) spot.before(host);
 }
 
 // ---------- Player cards (2.48) ----------
@@ -11577,7 +11768,7 @@ async function openPlayer(pid, name, game) {
   if (game) {
     const g = document.createElement('div');
     g.className = 'game';
-    g.innerHTML = '<b>This game:</b> ' + (game.start ? 'started' : game.on ? 'came on' : 'on the bench') + (game.marks ? ' ' + game.marks : '');
+    g.innerHTML = '<b>This game:</b> ' + (game.start ? (game.pre ? 'starting' : 'started') : game.on ? 'came on' : 'on the bench') + (game.marks ? ' ' + game.marks : '');
     rest.append(g);
   }
   if (played.length) rows.splice(0, rows.length, ...played); // competitions he hasn't played in left out
@@ -11825,7 +12016,7 @@ function tpGame(e) {
   if (i === undefined) return null;
   const us = ev.teams[i], them = ev.teams[1 - i], pens = sides.map(k => ((e[k] || {}).runningScores || {}).penaltyShootout);
   const timeValid = (e.time || {}).timeCertainty !== false && /T\d/.test(e.startDateTime || '');
-  const off = /postpon|cancel|abandon|suspend/i.test(e.status + ' ' + ev.detail), blank = us.score === '' || them.score === '';
+  const off = ev.state !== 'in' && espnOff(e.status + ' ' + ev.detail), blank = us.score === '' || them.score === '';
   // ("Highland / Lowland": the league's own name is the stage's, "Lowland League West")
   const stage = (e.stage || {}).name || '', several = stage && / \/ /.test(ev.comp), name = n => (n || '').replace(/ II$/, ' B');
   const comp = (several ? stage : ev.comp).replace(/^SWF /, '').replace(/^(UEFA )?Women's Champions/, 'Champions');
@@ -11968,8 +12159,10 @@ function tpDraw() {
   } else top.innerHTML = '<div class="msg">No games to come yet.</div>';
   // the place in the league (once this season's under way) and the last five
   const ln = q('.ln'), me = t && t.groups.map(g => celticRow(g.rows)).find(Boolean);
+  // (3.41) the BBC's table counts a game that's on, from the first minute
+  const stands = live && tpTeam.ours.test(next.comp) && t && t.at > next.start + 6e4;
   ln.textContent = '';
-  if (me && !spoil && done.some(g => tpTeam.ours.test(g.comp))) { const p = document.createElement('span'); p.textContent = ordinal(me.rank) + ' in ' + (tpTeam.place || t.name || 'the league') + ' · ' + me.pts + ' pts'; ln.append(p); }
+  if (me && !spoil && done.some(g => tpTeam.ours.test(g.comp))) { const p = document.createElement('span'); p.textContent = ordinal(me.rank) + (stands ? ' as it stands' : ' in ' + (tpTeam.place || t.name || 'the league')) + ' · ' + me.pts + ' pts'; ln.append(p); }
   if (done.length) ln.append(celticForm(done.slice(-5)));
   tpBody();
 }
@@ -12043,7 +12236,9 @@ async function tpPanel() {
   if (Date.now() - tpSt.err < 5 * 6e4 && !tpGames(tpKept()).some(tpHot)) return;
   tpBusy = true;
   tpSt.err = 0;
-  const [all, t] = await Promise.all([tpLoad(), tableGet(tpTeam.league)]).finally(() => { tpBusy = false; });
+  // (3.41) the table every minute too while it's their own league game that's on
+  const hot = tpGames(tpKept()).some(g => tpHot(g) && tpTeam.ours.test(g.comp));
+  const [all, t] = await Promise.all([tpLoad(), tableGet(tpTeam.league, hot ? 55e3 : undefined)]).finally(() => { tpBusy = false; });
   if (t) tpSt.t = t; else tpSt.err = Date.now();
   const games = tpGames(all), next = games.find(g => g.state === 'pre' && g.start > Date.now());
   const now = JSON.stringify([games, (tpSt.t || {}).at, !tpSt.err, next && agoWords(next.start - Date.now())]);
@@ -14188,7 +14383,8 @@ function topicScores() {
       background: bg, color: '#fff', '-webkit-text-fill-color': '#fff', font: current === 'Classic' ? 'bold 10px Verdana, sans-serif'
         : off ? `bold 10px ${officeFont}` : 'bold 11px sans-serif', 'line-height': off ? '15px' : '16px', 'vertical-align': '1px',
       'white-space': 'nowrap', 'text-decoration': 'none' });
-    p.textContent = '\u2060' + text;
+    // (3.42) into the words already there: new ones would set off the page watcher's whole round every minute
+    if (p.firstChild) p.firstChild.data = '\u2060' + text; else p.textContent = '\u2060' + text;
   };
   let timer = null;
   const run = async () => {
@@ -14199,29 +14395,34 @@ function topicScores() {
     let live = false;
     await Promise.all(rows.map(async row => {
       const g = games.filter(x => x.start <= now + 5 * 6e4 && x.start > now - 36 * 36e5 &&
-        (teamLike(row.opp, { names: [x.opp] }) >= 0.5 || (isRangers(row.opp) && isRangers(x.opp))))
+        (teamSame(row.opp, { names: [x.opp] }) >= 0.5 || (isRangers(row.opp) && isRangers(x.opp))))
         .sort((x, y) => y.start - x.start)[0];
       if (!g) return pill(row, '');
       let words = null;
       try { const f = await findScore(row.home, row.away, g.start, espnDates(g.start), [g.league]); words = f && espnWords(f); }
       catch (e) { /* the schedule's own score below */ }
       if (!words || words[2] == null || words[2] === '') {
-        if (g.state === 'pre' || g.us === '') return pill(row, '');
+        if (g.state === 'pre' || g.us === '' || (words && espnOff(words[0]))) return pill(row, '');
         const [hs, as] = row.celtic === 'h' ? [g.us, g.them] : [g.them, g.us];
         words = g.state === 'in' ? [/^HT$/i.test(g.detail) ? 'HT' : g.clock, 'live', hs, as] : [g.detail, 'done', hs, as];
       }
-      const [what, kind, hs, as] = words;
-      const us = row.celtic === 'h' ? +hs : +as, them = row.celtic === 'h' ? +as : +hs;
+      const [what, kind, hs, as, tie] = words;
       if (kind === 'live') {
         live = true;
         return pill(row, /^HT$/i.test(what) ? 'HT ' + hs + '-' + as : '● ' + hs + '-' + as + (what ? ' ' + what : ''), 'live');
       }
       if (kind !== 'done' || /postpon|cancel|abandon|suspend/i.test(what)) return pill(row, '');
-      pill(row, (/AET|pen/i.test(what) ? 'AET ' : 'FT ') + hs + '-' + as, us > them ? 'W' : us < them ? 'L' : 'D');
+      // (3.40) settled on penalties: "0-0 (2-4 pens)", green when Celtic won them
+      const won = wonSide(words) * (row.celtic === 'h' ? 1 : -1);
+      pill(row, tie && tie.pens ? hs + '-' + as + ' (' + tie.pens.join('-') + ' pens)' : (/AET|pen/i.test(what) ? 'AET ' : 'FT ') + hs + '-' + as,
+        won > 0 ? 'W' : won < 0 ? 'L' : 'D');
     }));
     clearTimeout(timer);
-    // on now, or a game in the list kicking off within the hour: look again in a minute
+    // on now, or a game in the list kicking off within the hour: look again in a minute. (3.40) Later today: once that hour begins
+    // (a list opened an hour and a half before kick-off and left on the screen never got the score)
+    const hour = Math.min(...games.filter(x => x.start > now).map(x => x.start - now - 60 * 6e4));
     if (live || games.some(x => x.start > now - 3 * 36e5 && x.start < now + 60 * 6e4 && x.state !== 'post')) timer = setTimeout(run, 60e3);
+    else if (hour < 864e5) timer = setTimeout(run, hour + 1000);
   };
   run();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { clearTimeout(timer); run(); } });
@@ -14231,10 +14432,9 @@ function topicScores() {
 // Rangers' games from ESPN's team schedule (id 257, the same feed as Celtic's, kept 10 min in sessionStorage kdsRangers).
 // A game that kicked off in the last 4 hours is looked up (findScore: BBC, then ESPN; else the schedule's own score) and once
 // it's finished, a draw or a defeat gets one card with the forum's :lolhuns: (a win is just noted). kdsGoalSeen 'r' + id.
-function rangersCard({ home, away, hs, as, comp }) {
-  const rh = isRangers(home), us = rh ? +hs : +as, them = rh ? +as : +hs;
-  goalCard({ kind: 'lol', img: lolhunsUrl, head: swapText('Rangers') + (us < them ? ' lose!' : ' drop points!'), wait: 15000,
-    line: goalLine(swapText(home), swapText(away), hs, as, ''), small: (us < them ? 'Defeat' : 'Draw') + (comp ? ' · ' + comp : '') });
+function rangersCard({ home, away, hs, as, comp, lost, pens }) {
+  goalCard({ kind: 'lol', img: lolhunsUrl, head: swapText('Rangers') + (lost ? ' lose!' : ' drop points!'), wait: 15000,
+    line: goalLine(swapText(home), swapText(away), hs, as, ''), small: (lost ? 'Defeat' : 'Draw') + (pens ? ' on penalties' : '') + (comp ? ' · ' + comp : '') });
 }
 let rangersBusy = false;
 async function rangersWatch() {
@@ -14245,6 +14445,7 @@ async function rangersWatch() {
     const now = Date.now();
     for (const g of schedGames(fx, res)) {
       if (!g.timeValid || g.start > now + 6e4 || g.start < now - 4 * 36e5 || load('kdsGoalSeen', {})['r' + g.id]) continue;
+      if (spoilOn() && String(g.oppId) === '256') continue;   // (3.40) it gave Celtic's score away in spoiler mode
       const home = g.home ? 'Rangers' : g.opp, away = g.home ? g.opp : 'Rangers';
       let words = null;
       try { const f = await findScore(home, away, g.start, espnDates(g.start), [g.league]); words = f && espnWords(f); }
@@ -14257,8 +14458,9 @@ async function rangersWatch() {
       const seen = load('kdsGoalSeen', {});
       seen['r' + g.id] = { at: now };
       save('kdsGoalSeen', seen);
-      const us = g.home ? +hs : +as, them = g.home ? +as : +hs;
-      if (us <= them) rangersCard({ home, away, hs, as, comp: g.comp });
+      // (3.40) a shoot-out decides a cup tie
+      const won = words ? wonSide(words) * (g.home ? 1 : -1) : g.won ? 1 : g.lost ? -1 : Math.sign(g.us - g.them);
+      if (won < 1) rangersCard({ home, away, hs, as, comp: g.comp, lost: won < 0, pens: words && words[4] && words[4].pens });
     }
   } finally { rangersBusy = false; }
 }
@@ -14506,11 +14708,10 @@ function openMentions() {
 // From 75 minutes before Celtic's kick-off (celticSched) ESPN's match summary is asked every 4 minutes until it has the
 // starting XI, then one card (stays 45s, tap to close): formation, the XI goalkeeper -> defence -> midfield -> attack, the subs.
 // Noted in kdsGoalSeen 'l' + game id so other pages and tabs don't show it again. Setting goalLineups.
-const lineupTried = {};
+const lineupTried = {}, lineupRough = {};
 function lineupBody(f, xi, subs) {
-  const line = pos => /^G/.test(pos) ? 0 : /B$|^CD|^CB|^SW/.test(pos) ? 1 : /^F|^CF|^ST/.test(pos) ? 4 : /^AM|^LW$|^RW$/.test(pos) ? 3 : 2;
   const short = p => moreEsc(swapText(pitchName(p)));   // ((3.36) Yang was "Hyun-Jun")
-  const rows = [0, 1, 2, 3, 4].map(k => xi.filter(p => line(p.pos) === k).sort((a, b) => a.place - b.place).map(short))
+  const rows = [0, 1, 2, 3, 4].map(k => xi.filter(p => pitchLine(p.pos) === k).sort((a, b) => a.place - b.place).map(short))
     .filter(r => r.length);
   return (f ? `<div class="fm">${moreEsc(f)}</div>` : '') + `<div>${rows.map(r => r.join(', ')).join('; ')}</div>` +
     (subs.length ? `<div class="sb">Subs: ${subs.map(short).join(', ')}</div>` : '') + '<div class="tap">Tap to close</div>';
@@ -14530,6 +14731,8 @@ async function lineupWatch() {
   const us = sum[ids[0] === '256' ? 'home' : 'away'];
   const xi = us.players.filter(p => p.start);
   if (xi.length < 11) return;
+  // (3.41) nobody's position in yet: looked at again in a minute, for ten minutes at most (the card comes only once, and it was a jumble)
+  if (xi.some(p => p.rough) && now - (lineupRough[g.id] = lineupRough[g.id] || now) < 10 * 6e4) { lineupTried[g.id] = now - 3.2 * 6e4; return; }
   const seen = load('kdsGoalSeen', {});
   seen['l' + g.id] = { at: now };
   save('kdsGoalSeen', seen);
@@ -14967,6 +15170,16 @@ function sideways() {
     }
     d.classList.toggle('tight', ps.length > 26);
     [...d.children].forEach((dot, k) => dot.classList.toggle('on', k === i));
+    curAt = cur ? cur.offsetLeft : 0;
+  };
+  // (3.40) "Only <name>'s posts" put on or off: the post on show stays (if it's one that went, the next one left), not whatever slid
+  // into its place, which could be the next page's card, and that opened by itself
+  let curAt = 0;
+  const keepCur = () => {
+    if (!cur) return;
+    const ps = postsNow(), gone = !cards().includes(cur);
+    if (gone) cur = ps.find(p => cur.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING) || ps[ps.length - 1] || null;
+    if (gone || cur && Math.abs(cur.offsetLeft - curAt) > 4) show(cur);
   };
   const settle = () => {
     const all = cards(), mid = track.scrollLeft + track.clientWidth / 2;
@@ -15000,6 +15213,7 @@ function sideways() {
     const stray = [...wrap.children].filter(c => c.matches('div.post[id^="p_"]'));
     stray.forEach(p => track.insertBefore(p, tail));
     if (tail.nextSibling) [...track.children].slice([...track.children].indexOf(tail) + 1).forEach(c => track.insertBefore(c, tail));
+    keepCur();
     fitSoon();
     draw();
   }).observe(wrap, { childList: true, subtree: false });
@@ -17552,7 +17766,7 @@ function openSettings() {
       ${settingsThemeCss}
     </style>
     <div class="back"><div class="panel">
-      <div class="head"><b>Settings</b><span>Version 3.39</span></div>
+      <div class="head"><b>Settings</b><span>Version 3.42</span></div>
       <div class="sfind"><input type="text" id="sfind" placeholder="Search settings" autocomplete="off" enterkeyhint="search"><div id="sfindNote" class="note"></div></div>
       <details open><summary>Words</summary>
         <label>Word filter (one per line: word = new word)</label>
@@ -17584,7 +17798,7 @@ function openSettings() {
         <label class="check"><input type="checkbox" id="topicScores"> Scores beside Celtic match threads in topic lists (live and full time)</label>
         <label class="check"><input type="checkbox" id="goalCeltic"> Goal alerts for Celtic games (goals for and against, full time)</label>
         <label class="check"><input type="checkbox" id="goalPicks"> Goal alerts for my starred games (goals, bets won or lost)</label>
-        <label class="check"><input type="checkbox" id="goalBuzz"> Buzz the phone with goal alerts</label>
+        <label class="check"><input type="checkbox" id="goalBuzz"> Buzz the phone with goal alerts${/Firefox/.test(navigator.userAgent) ? ' (Firefox doesn\'t let web pages do this)' : ''}</label>
         <button id="testGoal">Test goal alert</button>
         <label class="check"><input type="checkbox" id="goalLineups"> Line-ups alert: Celtic's team when it's announced, about an hour before kick-off</label>
         <button id="testLineups">Test line-ups alert</button>
@@ -20116,6 +20330,10 @@ fixes.textContent = `
   [data-kds-qmore], [data-kds-qtog] { outline:0 !important; }
   [data-kds-qmore]::-moz-focus-inner, [data-kds-qtog]::-moz-focus-inner { border:0 !important; padding:0 !important; }
   [data-kds-qmore]:focus-visible, [data-kds-qtog]:focus-visible { text-decoration:underline !important; }
+  /* (3.41) one-page threads' First unread post: the forum gives its line less height than its letters (their tails were cut off) */
+  :is(.topic-pagination-bar, .post-bar-bottom) .pagination > a.mark { line-height:1.5 !important; }
+  /* (3.41) nor round the script's other buttons: the forum puts one round every button that's been tapped (the Tab key's kept) */
+  button:is([data-kds-pin], [data-kds-ign-btn], [data-kds-watch], [data-kds-more], [data-kds-quotebit]):not(:focus-visible) { outline:0 !important; }
   .post .post-edit-history-notice .history-toggle, .post .post-edit-history-notice > br,
   .post .post-edit-history-notice:empty { display:none !important; }
 `;
