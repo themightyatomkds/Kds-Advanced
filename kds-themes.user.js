@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Kerrydale Street themes
 // @namespace    kds-themes
-// @version      3.36
+// @version      3.39
 // @description  Themes, taskbar, filters and scoreboard for Kerrydale Street
 // @match        https://kerrydalestreet.co.uk/*
 // @match        https://www.kerrydalestreet.co.uk/*
@@ -365,9 +365,11 @@ const cfg = Object.assign({
   multiQuote: true,     // (3.14) "+" beside Quote: pick several posts, then put them all in Fast Reply together
   predict: true,        // (2.43) my score predictions for Celtic's games and how they went
   playerThreads: true,  // (2.69) stats card (and picture) under a player thread's title
-  womenPanel: true,     // (3.34) the women's team's games and table at the top of their thread
+  womenPanel: true,     // (3.34) the women's team's games and table at the top of their thread (3.37: the B team's too)
   motm: true,           // (2.44) man of the match: vote picker and this game's tally in MOTM threads
   fabScore: true,       // (2.46) countdown to Celtic's next game / its live score beside the ☰ button
+  menuSlide: true,      // (3.38) ☰ slides away as I scroll down and comes back as soon as I scroll up
+  menuLeft: false,      // (3.38) ☰ at the bottom left, for left-handers (the pills swap over to the right)
   viewer: true,         // (2.47) tap a picture in a post: full screen, pinch to zoom, swipe for the next
   playerCards: true,    // (2.48) tap a Celtic player in the Squad tab or the line-ups for his card
   swipePages: true,     // (2.59) swipe sideways for the next / previous page
@@ -848,7 +850,7 @@ const officeCss = `
   body #wrap, body .wrap, body #page-body, body #inner-wrap, body #contentcolumn, body #page-header { padding-left:0 !important; padding-right:0 !important;
     margin-left:0 !important; margin-right:0 !important; max-width:none !important; border:0 !important; }
   /* the giveaways */
-  [data-kds-float=right], [data-kds-float=left], kds-score, kds-sport, kds-pthread, kds-women, kds-motm, kds-catch, kds-picknote, kds-pager, kds-warm,
+  [data-kds-float=menu], [data-kds-float=pill], kds-score, kds-sport, kds-pthread, kds-team, kds-motm, kds-catch, kds-picknote, kds-pager, kds-warm,
     kds-goal, kds-fixtures, [data-kds-gm], [data-kds-livepill], body .pagination:not(#x), body .signature,
     body .avatar-container, body .profile-rank, body .online_indicator, body .post-client-type, body .float-arrow-block, body .posteravatar,
     body .topic-status-chip, body .icon-attachment, body .content iframe, body .content video, body img.avatar, body .headerbar,
@@ -1200,6 +1202,7 @@ const officeChromeCss = `
   .tabs span { padding:4px 9px; border-right:1px solid #d4d4d4; color:#444; cursor:pointer; flex:none; }
   .tabs span.on { background:#fff; color:${officeGreen}; font-weight:bold; box-shadow:inset 0 -2px 0 ${officeGreen}; }
   .tabs span.gap { cursor:default; }
+  ${cfg.menuLeft ? '.tabs { padding:0 0 0 34px; } .tabs span.menu { left:0; right:auto; border-left:0; border-right:1px solid #d4d4d4; }' : ''}
   .status { background:${officeGreen}; color:#fff; font-size:10px; padding:3px 10px; display:flex; justify-content:space-between; gap:10px; white-space:nowrap; }
   .boss { position:fixed; inset:0; background:#fff; overflow:auto; }
   table { border-collapse:collapse; table-layout:fixed; width:100%; font-size:12px; }
@@ -1355,7 +1358,7 @@ function officeDress() {
     tab('Sheet' + n, n, n === cur ? 'on' : '');
   });
   tab('+', last > cur ? last : 0);
-  // (2.84) ☰ at the right end of the sheet tabs: the script's menu, as File does
+  // (2.84) ☰ at the right end of the sheet tabs (the left for left-handers): the script's menu, as File does
   const menu = document.createElement('span');
   menu.className = 'menu'; menu.textContent = '☰'; menu.title = 'Menu';
   menu.addEventListener('click', ev => { ev.stopPropagation(); officeAction('file'); });
@@ -4088,8 +4091,9 @@ function crestImg(raw, league, big) {
     };
     img.src = src;
   };
-  // (3.34) the women's teams: the user's own badges and the whole name only ("Forfar Farmington" isn't Forfar Athletic), ESPN not asked
-  if (league === 'sco.w' && !(key in crestKnown)) crestKnown[key] = crestMine(raw);
+  // (3.34) the women's teams, (3.37) the Lowland League: the user's own badges and the whole name only ("Forfar Farmington" isn't Forfar
+  // Athletic), a B team its club's; ESPN not asked
+  if (/^sco\.l?w$/.test(league) && !(key in crestKnown)) crestKnown[key] = crestMine(raw.replace(/ B$/, ''));
   if (key in crestKnown) { if (!crestKnown[key]) return []; put(crestKnown[key]); return [img]; }
   img.style.visibility = 'hidden';
   // ("no badge" is only remembered when every list came, so one that comes later still counts)
@@ -4684,7 +4688,7 @@ function boardPal(own = ownNow()) {
     me: '#e9dcbc', foe: '#f7e9b8', line: '#e8dcc0', edge: '#cdb892', strong: '#2a2016', body: '#3b2f20', soft: '#4a3d2b',
     muted: '#7a6a52', faint: '#8c7d62', hi: '#8a4b08', live: '#b3261e', good: '#2e6b2f', acc: '#8a4b08', score: '#3b2f20',
     scoretext: '#f4d58a', hoopA: '#8a4b08', hoopB: '#fbf5e6' });
-  if (current === 'Retro') return Object.assign({}, light, { card: '#f2f2f2', chip: '#eeeeee', line: '#e2e2e2', edge: '#bbbbbb',
+  if (current === 'Retro') return Object.assign({}, light, { rad: '0', card: '#f2f2f2', chip: '#eeeeee', line: '#e2e2e2', edge: '#bbbbbb',
     strong: '#000', body: '#111', soft: '#222', muted: '#555', faint: '#888', score: '#111' });
   if (current === 'Classic') return Object.assign({}, light, { bg: '#efefef', card: '#e7e7e7', chip: '#e7e7e7', on: '#cfefcf',
     me: '#cfefcf', foe: '#f3ecc8', line: '#dadada', edge: '#9fbf9c', strong: '#000', body: '#000', soft: '#222', muted: '#555',
@@ -5522,7 +5526,7 @@ function multiBar() {
       button.c { background:none; color:var(--k-soft); -webkit-text-fill-color:var(--k-soft); }
     </style><div class="b"><span class="n">❝ ${plural(q.length, 'quote')}</span><button class="put">Put in reply</button><button class="c" title="Clear them all">✕</button></div>`);
   host.dataset.kdsFloat = 'quotes';
-  host.style.cssText += 'position:fixed;left:12px;bottom:60px;z-index:999998;';
+  host.style.cssText += `position:fixed;${floatSide('quotes')}:12px;bottom:60px;z-index:999998;`;
   root.querySelector('.n').title = q.map(x => (x.who || '?') + (x.n ? ' #' + x.n : '')).join(', ');
   root.querySelector('.c').onclick = () => {
     if (q.length > 1 && !confirm('Clear all ' + q.length + ' picked quotes?')) return;
@@ -6080,7 +6084,7 @@ const tableName = l => (tableComps.find(c => c[0] === l) || tableOthers.flatMap(
 const tableWait = {};
 // (3.03) the BBC's table for a tournament (its table page's own data, CORS *, ~1KB gzipped): rows in ESPN's shape, form from its
 // formGuide (oldest first: the last five kept) in t.form, so the board needs no scoreboard months
-const tableBbc = { 'sco.3': 'scottish-league-one', 'sco.4': 'scottish-league-two', 'sco.w': 'scottish-womens-premier-league' };
+const tableBbc = { 'sco.3': 'scottish-league-one', 'sco.4': 'scottish-league-two', 'sco.w': 'scottish-womens-premier-league', 'sco.lw': 'scottish-lowland-league-west' };
 const tableBbcUrl = slug => 'https://web-cdn.api.bbci.co.uk/wc-poll-data/container/football-table?tournamentOrTeamUrn=' +
   encodeURIComponent('urn:bbc:sportsdata:football:tournament:' + slug);
 function tableFromBbc(league, d) {
@@ -6096,12 +6100,14 @@ function tableFromBbc(league, d) {
       const id = 'bbc:' + (x.urn || x.name);
       form[id] = (x.formGuide || []).map(f => [f.value, '', '', '', 1, 0]).filter(f => /^[WDL]$/.test(f[0])).slice(-5);
       const gd = +x.goalDifference || 0;
-      return { rank: +x.rank || 0, id, name: x.name || x.shortName || '', gp: String(x.matchesPlayed ?? 0), w: String(x.wins ?? 0),
+      return { rank: +x.rank || 0, id, name: (x.name || x.shortName || '').replace(/ II$/, ' B'), gp: String(x.matchesPlayed ?? 0), w: String(x.wins ?? 0),
         d: String(x.draws ?? 0), l: String(x.losses ?? 0), gd: (gd > 0 ? '+' : '') + gd, pts: String(x.points ?? 0), note: x.rankStatus || '' };
     }).sort((a, b) => a.rank - b.rank)
   }))).filter(g => g.rows.length);
   if (stages === split) groups.reduce((n, g) => { g.rows.forEach(r => { r.rank += n; }); return n + g.rows.length; }, 0);
-  return { at: Date.now(), league, name: tn.name || '', season: y + '-' + String(y + 1).slice(2) + ' ' + (tn.name || ''), groups, form };
+  // (3.37) "Highland / Lowland": the league's own name is the stage's
+  const title = (all.length === 1 && / \/ /.test(tn.name || '') && all[0].name) || tn.name || '';
+  return { at: Date.now(), league, name: title, season: y + '-' + String(y + 1).slice(2) + ' ' + title, groups, form };
 }
 function tableGet(league, age = 10 * 6e4) {
   const kept = JSON.parse(sessionStorage.getItem('kdsTables') || '{}')[league];
@@ -6474,7 +6480,7 @@ function tablePace(t, r) {
   return { ppg, left, len, end: Math.round(pts + ppg * left), pts, gp };
 }
 // a note -> zone: ko (straight through / Champions League), po (play-offs, other Europe), rp (relegation play-off), rl, out
-const tableZone = note => /^(promotion|championship round)$/i.test(note) ? 'ko' : /^relegation round$/i.test(note) ? 'rp' : /promotion play|championship play|european play|mls cup/i.test(note) ? 'po' :
+const tableZone = note => /^(promotion|championship round)$/i.test(note) ? 'ko' : /^relegation round$/i.test(note) ? 'rp' : /promotion play|champion(ship)? play|european play|mls cup/i.test(note) ? 'po' :
   /round of 16|champions league/i.test(note) ? 'ko' : /play-?offs?.*seeded|knockout|europa|conference|qualif/i.test(note)
   ? (/relegation/i.test(note) ? 'rp' : 'po') : /relegation play/i.test(note) ? 'rp' : /relegat/i.test(note) ? 'rl' : /eliminat/i.test(note) ? 'out' : '';
 const tableCss = `
@@ -6596,6 +6602,8 @@ function tableEl(t, focus, trim, toggle, form) {
         lv.title = (r.live.ft ? 'Full time' : 'On now') + ' v ' + swapText(r.live.opp); name.append(lv); }
       table.append(tr);
     });
+    // (3.37) most of its clubs have no badge (the Lowland League): no column for them
+    if (cfg.crests && table.querySelectorAll('.tn .nocrest').length > rows.length / 2) table.querySelectorAll('.tn .crest, .tn .nocrest').forEach(e => e.remove());
     box.append(table);
     if (table.dataset.less) {
       const less = document.createElement('button');
@@ -7630,24 +7638,25 @@ const calCss = `
       .calrow { padding:0 0 8px; border-bottom:1px solid var(--k-line); background:var(--k-on); }
       .calrow .calch { margin:0; }`;
 
-// (3.34) the pieces ⚽ Fixtures and the women's panel share: g as celticSched() gives it
+// (3.34) the pieces ⚽ Fixtures and the women's / B team's panel share: g as celticSched() gives it
 const agoWords = ms => { const m = Math.round(ms / 6e4); return m < 60 ? m + 'm' : m < 1440 ? Math.floor(m / 60) + 'h ' + (m % 60) + 'm'
   : Math.floor(m / 1440) + 'd ' + Math.floor((m % 1440) / 60) + 'h'; };
-// a team's badge, or an empty space of its size
+// a team's badge, or an empty space of its size (its initials in data-i, for the panel's card)
 function crestOrGap(name, league, big) {
   const c = cfg.crests ? crestImg(name, league, big) : [];
   if (c.length) return c[0];
   const gap = document.createElement('span');
   gap.className = 'nocrest';
+  if (cfg.crests) gap.dataset.i = (swapText(name).match(/(?<!\S)\p{L}/gu) || []).slice(0, 2).join('').toUpperCase();
   return gap;
 }
 // the next game, or the one on now
-function celticCard(g) {
+function celticCard(g, mine = 'Celtic') {
   const live = g.state === 'in', w = celticWhen(g.start), ourSide = g.home || g.neutral, mins = g.start - Date.now();
   const box = document.createElement('div');
   box.className = 'next';
   const name = (n, us) => { const t = document.createElement('div'); t.className = 'tm';
-    t.append(crestOrGap(us ? 'Celtic' : n, g.league, true), swapText(us ? 'Celtic' : n)); return t; };
+    t.append(crestOrGap(us ? 'Celtic' : n, g.league, true), swapText(us ? mine : n)); return t; };
   box.innerHTML = `<div class="lbl${live ? ' live' : ''}">${live ? '● Live · ' + moreEsc(g.detail || g.clock) : 'Next game'}</div>` +
     '<div class="teams"></div><div class="info"></div>';
   const mid = document.createElement('div');
@@ -7689,7 +7698,7 @@ function celticLine(g) {
   else {
     const x = celticWdl(g.state === 'in' ? Object.assign({}, g, { won: false, lost: false }) : g);   // live: how it stands now
     sc.innerHTML = `<span class="r ${x}">${moreEsc(g.us + '-' + g.them)}</span>` +
-      `<span class="in">${g.state === 'in' ? '<i class="dot">●</i> ' + moreEsc(g.detail || g.clock) : /AET|Pen/i.test(g.detail) ? moreEsc(g.detail) : ''}</span>`;
+      `<span class="in">${g.state === 'in' ? '<i class="dot">●</i> ' + moreEsc(g.detail || g.clock) : /AET|Pen|Awarded/i.test(g.detail) ? moreEsc(g.detail) : ''}</span>`;
   }
   return row;
 }
@@ -8528,7 +8537,7 @@ function smileyList() {
   const kept = load('kdsSmilies', null);
   return kept && kept.list && kept.v === 3 ? kept.list : smileyMem || {};
 }
-let smileyFetch, smileyMem;
+let smileyFetch, smileyMem, smileyWait;
 function fetchSmilies(force) {
   const kept = load('kdsSmilies', null);
   if (!force && kept && kept.list && kept.v === 3 && Date.now() - kept.time < 7 * 864e5)
@@ -8651,7 +8660,8 @@ function reactionSmilies() {
   if (!cfg.oldReactions) return;
   const list = smileyList();
   if (!Object.keys(list).length) {
-    if (!smileyFetch) fetchSmilies().then(l => { if (Object.keys(l).length) reactionSmilies(); });
+    // (3.39: the reply box's preview may have asked for the list already: wait for it all the same)
+    if (!smileyWait) { smileyWait = true; fetchSmilies().then(l => { if (Object.keys(l).length) reactionSmilies(); }); }
     return;
   }
   // the emoji spans, plus any element in the reaction counts / pop-up holding just an emoji
@@ -11256,21 +11266,24 @@ async function tvCheck(force) {
 // "⚽ 5h 12m", "⚽ 42m"), the score while it's on (Celtic's goals first: "● 1-0 67'", "HT 1-0"), then "FT 2-1" in W D L colours
 // for a few hours. Games from celticSched (fixtures + results, kept 10 min); the live score from findScore (BBC, then ESPN)
 // at most once a minute, else the schedule's own. Tapping the pill opens ⚽ Fixtures (not the ☰ bar). Shadow DOM, so the
-// themes and word swaps leave it alone; it's inside the ☰ button, so it's scaled and placed with it.
+// themes and word swaps leave it alone; it's inside the ☰ button, so it's scaled and placed with it, and slides away with it.
+// bg: a colour that means something (on now, won, drawn, lost); without one it's in the theme's main colour (3.38)
 let fabHost = null, fabFound = null;
 function fabPaint(text, bg, title) {
   if (!text) { if (fabHost) { fabHost.remove(); fabHost = null; } return; }
   if (!fabHost) {
     fabHost = document.createElement('kds-fab');
+    boardPaint(fabHost);
     fabHost.attachShadow({ mode: 'open' }).innerHTML = `<style>
-      span { display:block; padding:3px 8px; border-radius:11px; font:bold 12px/16px sans-serif; color:#fff; -webkit-text-fill-color:#fff;
-        white-space:nowrap; box-shadow:0 1px 4px rgba(0,0,0,.35); border:1px solid rgba(255,255,255,.55); cursor:pointer; }
-      span.sq { border-radius:0; font-family:Verdana, sans-serif; font-size:11px; }
+      span { display:block; padding:3px 8px; border-radius:${oldLook() ? 0 : 11}px; font:bold 12px/16px sans-serif; background-color:var(--k-acc); color:var(--k-onacc);
+        -webkit-text-fill-color:currentColor; white-space:nowrap; box-shadow:0 1px 4px rgba(0,0,0,.35); border:1px solid var(--k-bg); cursor:pointer; }
       span img { width:15px; height:15px; object-fit:contain; vertical-align:-3px; margin:0 4px 0 -2px; }
+      ${current === 'Classic' ? `span { font:bold 11px/16px Verdana, sans-serif; border-color:#000; background-color:#629d68;
+        background-image:linear-gradient(#fff9 0 1px, #fff6 1px 2px, #fff3 2px 3px, #fff0 3px); }` : ''}
     </style><span></span>`;
     fabHost.addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); openCeltic(); });
   }
-  set(fabHost, { position: 'absolute', right: 'calc(100% + 6px)', top: '50%', transform: 'translateY(-50%)', display: 'block',
+  set(fabHost, { position: 'absolute', [cfg.menuLeft ? 'left' : 'right']: 'calc(100% + 6px)', top: '50%', transform: 'translateY(-50%)', display: 'block',
     margin: '0', padding: '0', border: '0', background: 'none' });
   if (fabHost.parentNode !== toggle) toggle.append(fabHost);
   const sp = fabHost.shadowRoot.querySelector('span');
@@ -11278,8 +11291,8 @@ function fabPaint(text, bg, title) {
   sp.textContent = text.replace(/^⚽\s*/, '');
   if (/^⚽/.test(text)) { const img = document.createElement('img'); img.src = crestUrl('celtic'); img.alt = ''; img.referrerPolicy = 'no-referrer';
     img.onerror = () => { img.replaceWith('⚽ '); }; sp.prepend(img); }
-  sp.className = current === 'Classic' ? 'sq' : '';
-  sp.style.background = bg;
+  sp.style.backgroundColor = bg;
+  sp.style.color = bg ? '#fff' : '';
   sp.title = title || '';
 }
 let fabBusy = false;
@@ -11326,7 +11339,7 @@ async function fabScore() {
         const r = g.won ? 'W' : g.lost ? 'L' : +us > +them ? 'W' : +us < +them ? 'L' : 'D';
         return fabPaint((/AET|pen/i.test(clock || '') ? 'AET ' : 'FT ') + us + '-' + them, { W: '#01874A', D: '#9a7a14', L: '#b3392f' }[r], vs(g));
       }
-      if (g.start > now - 150 * 6e4 && !(words && espnOff(words[0]))) return fabPaint('⚽ Kick-off', '#01874A', vs(g));
+      if (g.start > now - 150 * 6e4 && !(words && espnOff(words[0]))) return fabPaint('⚽ Kick-off', '', vs(g));
     }
     // the countdown: the next game kicking off in the next 3 days
     const next = games.find(g => g.timeValid && g.state === 'pre' && g.start > now);
@@ -11335,7 +11348,7 @@ async function fabScore() {
     const when = d ? d + 'd ' + h + 'h' : h ? h + 'h ' + m + 'm' : Math.max(1, m) + 'm';
     const t = celticWhen(next.start);
     const tv = tvFor(next.id);
-    fabPaint('⚽ ' + when + (tv ? ' · ' + tvShort(tv.ch) : ''), '#01874A', vs(next) + ' · ' + t.wd + ' ' + t.time + (tv ? ' · ' + tv.ch : ''));
+    fabPaint('⚽ ' + when + (tv ? ' · ' + tvShort(tv.ch) : ''), '', vs(next) + ' · ' + t.wd + ' ' + t.time + (tv ? ' · ' + tv.ch : ''));
   } catch (e) { /* leave it as it was */ }
   finally { fabBusy = false; }
 }
@@ -11759,43 +11772,17 @@ async function playerThread() {
   (heading.closest('h1, h2, h3, h4') || heading).after(host);
 }
 
-// ---------- The women's team panel (3.34) ----------
-// Their thread in the Celtic forum gets kds-women under its title: the next game or the live score, the last five and the place in SWPL 1,
-// then Fixtures / Results / Table a tap away (shut again on the next page, so the posts aren't pushed down). The title bar folds it
-// to one line (kdsSportFold.women). Setting womenPanel. Not in Office.
-// All from the BBC (ESPN has no Scottish women's football): the games a month at a time, more is refused, July to June, kept in localStorage
-// kdsWomen {y, m: {'202608': {at, g: [as celticSched() has them, ev for the ▾ details]}}}, a finished month for good; the table by
-// tableGet('sco.w'). Months with no games answer too. No line-ups or scorers for Scottish Cup games.
-// The BBC leaves out the League Cup (the Sky Sports Cup): Celtic's games by hand, by the season's first year. Add each season's:
+// ---------- The women's and the B team's panel (3.34, 3.37) ----------
+// Their own threads in the Celtic forum get kds-team under the title: the next game or the live score, the last five and the place in the
+// league, then Fixtures / Results / Table a tap away (shut again on the next page, so the posts aren't pushed down). The title bar folds
+// it to one line (kdsSportFold.women / .bteam). Setting womenPanel, for both. Not in Office.
+// All from the BBC (ESPN has neither): the games a month at a time, more is refused, July to June, kept in localStorage tpTeam.keep
+// {y, m: {'202608': {at, g: [as celticSched() has them, ev for the ▾ details]}}}, a finished month for good; the table by tableGet().
+// Months with no games answer too. No line-ups, and no scorers for the women's Scottish Cup games.
+// The BBC leaves out the women's League Cup (the Sky Sports Cup): Celtic's games by hand, by the season's first year. Add each season's:
 // [kick-off, round, at home, opponent, Celtic's goals, theirs, Celtic's scorers, theirs] (scores: swpl.uk; scorers: Wikipedia, 25 Dec 2026)
 const womenCup = { 2026: [['2026-09-13T12:00Z', '2nd Round', 1, 'Spartans', 1, 0, ["Howe 36'"], []],
   ['2026-11-01T13:00Z', 'Quarter-final', 0, 'Glasgow City', 0, 2, [], ["Whelan 7'", "Gray 87'"]]] };
-const womenSt = { tab: '', all: false, open: new Set(), t: null, err: 0, was: '' };   // err: when the BBC last didn't answer
-let womenMem = null, womenBusy = false;
-// a game that's off, one long past its kick-off with no result given
-const womenOff = g => /postpon/i.test(g.detail), womenLate = g => g.state === 'pre' && Date.now() - g.start > (g.timeValid ? 4 : 16) * 36e5;
-function womenThread() {
-  const here = cfg.womenPanel && current !== 'Office' && celticThread();
-  return here && (threadId === 't138205' || /\bceltic (fc )?wom[ae]n|\bwom[ae]n['’]?s?['’]? team\b|\bghirls\b|\bSWPL\b/i.test(here.title)) ? here.heading : null;
-}
-// a BBC game in celticSched()'s shape (no time given yet: ten in the morning UTC, the same date from Hawaii to New Zealand)
-function womenGame(e) {
-  const ev = bbcEvent(e), sides = ['home', 'away'], at = f => sides.findIndex(k => f(e[k] || {}));
-  const i = [at(x => /:celtic-women$/.test(x.urn || '')), at(x => /^celtic\b/i.test(x.fullName || ''))].find(n => n >= 0);
-  if (i === undefined) return null;
-  const us = ev.teams[i], them = ev.teams[1 - i], pens = sides.map(k => ((e[k] || {}).runningScores || {}).penaltyShootout);
-  const timeValid = (e.time || {}).timeCertainty !== false && /T\d/.test(e.startDateTime || '');
-  const off = /postpon|cancel|abandon|suspend/i.test(e.status + ' ' + ev.detail), blank = us.score === '' || them.score === '';
-  const comp = ev.comp.replace(/^SWF /, '').replace(/^(UEFA )?Women's Champions/, 'Champions');
-  const round = ((e.stage || {}).name || '').replace(/^(Quarter|Semi)-finals$/, '$1-final');
-  return { id: ev.id, league: 'sco.w', start: timeValid ? ev.start : Date.parse((e.date || {}).isoDate + 'T10:00Z'), timeValid, comp, round,
-    // the Scottish Cup's last two rounds are at Hampden
-    home: i === 0, neutral: /scottish cup/i.test(comp) && /^(semi-)?final$/i.test(round), opp: them.names[0] || '', us: us.score, them: them.score,
-    won: e.winner === sides[i], lost: e.winner === sides[1 - i], state: off || (blank && ev.state === 'post') ? 'pre' : ev.state,
-    detail: off ? 'Postponed' : pens[i] != null && pens[1 - i] != null ? 'Pens ' + pens[i] + '-' + pens[1 - i] : ev.detail, clock: ev.clock,
-    ev: { state: ev.state, detail: ev.detail, clock: ev.clock, half: ev.half, link: ev.link, goals: ev.goals, cards: ev.cards,
-      teams: ev.teams.map(t => ({ id: t.id, score: t.score, names: t.names.slice(0, 1) })) } };
-}
 const womenCupGames = y => (womenCup[y] || []).map(([at, round, home, opp, us, them, ours, theirs], n) => {
   const teams = [{ id: 'us', score: String(us), names: ['Celtic'] }, { id: 'them', score: String(them), names: [opp] }], comp = 'League Cup';
   const goals = (team, list) => list.map(x => ({ team, who: x.replace(/ \S+$/, ''), min: x.split(' ').pop() }));
@@ -11803,42 +11790,93 @@ const womenCupGames = y => (womenCup[y] || []).map(([at, round, home, opp, us, t
     them: String(them), won: us > them, lost: us < them, state: 'post', detail: 'FT', clock: 'FT',
     ev: { state: 'post', detail: 'FT', goals: [...goals('us', ours), ...goals('them', theirs)], cards: [], teams: home ? teams : teams.reverse() } };
 });
+// thread: known by its number, else by its title's words; urns: what the BBC is asked for, one at a time (of two in one address only the last
+// counts), the second one's months kept as '202608c'; mine: which side of a game is theirs; ours: the competition of a league game;
+// place: the league in the line under the card (else the table's name); short: how the next opponents are named when it's folded to a line;
+// extra: games the BBC hasn't got; note: after "BBC Sport" under a tab
+const tpTeams = {
+  women: { name: 'Celtic Women', us: 'Celtic', keep: 'kdsWomen', thread: 't138205',
+    title: /\bceltic (fc )?wom[ae]n|\bwom[ae]n['’]?s?['’]? team\b|\bghirls\b|\bSWPL\b/i,
+    urns: ['team:celtic-women'], mine: [x => /:celtic-women$/.test(x.urn || ''), x => /^celtic\b/i.test(x.fullName || '')],
+    league: 'sco.w', ours: /^SWPL/, extra: womenCupGames,
+    note: (tab, y) => tab === 'tb' ? '' : !womenCup[y] ? ' · no League Cup games in its list' : tab === 'res' ? ' · League Cup results added by hand' : '' },
+  // (3.37) the BBC has no address for them, just for whole competitions (look in July whether these two are still called that), and calls
+  // them Celtic II
+  bteam: { name: 'Celtic B', us: 'Celtic B', keep: 'kdsBteam', thread: 't138277', title: /\bceltic['’]?s? b\b|(^|\b(our|the) )b[- ]?team\b/i,
+    urns: ['tournament:scottish-lowland-league-west', 'tournament:scottish-challenge-cup'], mine: [x => /^celtic\b/i.test(x.fullName || '')],
+    league: 'sco.lw', ours: /lowland/i, place: 'the league', short: swapText, extra: () => [],
+    note: tab => tab === 'tb' ? ' · Lowland League West' : ' · league and Challenge Cup games' }
+};
+let tpTeam = null;   // the one whose thread this is
+const tpSt = { tab: '', all: false, open: new Set(), t: null, err: 0, was: '' };   // err: when the BBC last didn't answer
+let tpMem = null, tpBusy = false;
+// a game that's off, one long past its kick-off with no result given
+const tpOff = g => /postpon/i.test(g.detail), tpLate = g => g.state === 'pre' && Date.now() - g.start > (g.timeValid ? 4 : 16) * 36e5;
+function tpThread() {
+  const here = cfg.womenPanel && current !== 'Office' && celticThread(), keys = Object.keys(tpTeams);
+  const key = here && (keys.find(k => tpTeams[k].thread === threadId) || keys.find(k => tpTeams[k].title.test(here.title)));
+  tpTeam = key ? Object.assign({ key }, tpTeams[key]) : null;
+  return key ? here.heading : null;
+}
+// a BBC game in celticSched()'s shape, null if it isn't theirs (no time given yet: ten in the morning UTC, the same date from Hawaii to New Zealand)
+function tpGame(e) {
+  const ev = bbcEvent(e), sides = ['home', 'away'], at = f => sides.findIndex(k => f(e[k] || {}));
+  const i = tpTeam.mine.map(at).find(n => n >= 0);
+  if (i === undefined) return null;
+  const us = ev.teams[i], them = ev.teams[1 - i], pens = sides.map(k => ((e[k] || {}).runningScores || {}).penaltyShootout);
+  const timeValid = (e.time || {}).timeCertainty !== false && /T\d/.test(e.startDateTime || '');
+  const off = /postpon|cancel|abandon|suspend/i.test(e.status + ' ' + ev.detail), blank = us.score === '' || them.score === '';
+  // ("Highland / Lowland": the league's own name is the stage's, "Lowland League West")
+  const stage = (e.stage || {}).name || '', several = stage && / \/ /.test(ev.comp), name = n => (n || '').replace(/ II$/, ' B');
+  const comp = (several ? stage : ev.comp).replace(/^SWF /, '').replace(/^(UEFA )?Women's Champions/, 'Champions');
+  const round = several ? '' : stage.replace(/^(Quarter|Semi)-finals$/, '$1-final');
+  return { id: ev.id, league: tpTeam.league, start: timeValid ? ev.start : Date.parse((e.date || {}).isoDate + 'T10:00Z'), timeValid, comp, round,
+    // the Scottish Cup's last two rounds are at Hampden, the Challenge Cup's last one on a neutral ground
+    home: i === 0, neutral: /^final$/i.test(round) || (/scottish cup/i.test(comp) && /^semi-final$/i.test(round)), opp: name(them.names[0]), us: us.score, them: them.score,
+    won: e.winner === sides[i], lost: e.winner === sides[1 - i], state: off || (blank && ev.state === 'post') ? 'pre' : ev.state,
+    detail: off ? 'Postponed' : /awarded/i.test(ev.detail) ? 'Awarded' : pens[i] != null && pens[1 - i] != null ? 'Pens ' + pens[i] + '-' + pens[1 - i] : ev.detail, clock: ev.clock,
+    ev: { state: ev.state, detail: ev.detail, clock: ev.clock, half: ev.half, link: ev.link, goals: ev.goals, cards: ev.cards,
+      teams: ev.teams.map(t => ({ id: t.id, score: t.score, names: t.names.slice(0, 1).map(name) })) } };
+}
 // the season's games, oldest first, each once (a moved game can be in two months: the newer reply's); a cup game by hand only if the
 // BBC has none that day
-function womenGames(all) {
+function tpGames(all) {
   const by = {};
   Object.values(all.m).sort((a, b) => a.at - b.at).forEach(k => k.g.forEach(g => { by[g.id] = g; }));
   const list = Object.values(by), days = new Set(list.map(g => calYmd(g.start)));
   // nothing from the BBC: the cup games on their own would look like the whole season
-  return !list.length ? [] : [...list, ...womenCupGames(all.y).filter(g => !days.has(calYmd(g.start)))].sort((a, b) => a.start - b.start);
+  return !list.length ? [] : [...list, ...tpTeam.extra(all.y).filter(g => !days.has(calYmd(g.start)))].sort((a, b) => a.start - b.start);
 }
 // asked again: every minute while a game's on or about to start, every half hour on its day, this month every 3 hours, any other month
 // once a day; never once it's been read a few days after its end
-const womenHot = g => g.state !== 'post' && g.timeValid && !womenOff(g) && g.start - Date.now() < 15 * 6e4 && Date.now() - g.start < 4 * 36e5;
-function womenStale(ym, k) {
+const tpHot = g => g.state !== 'post' && g.timeValid && !tpOff(g) && g.start - Date.now() < 15 * 6e4 && Date.now() - g.start < 4 * 36e5;
+function tpStale(ym, k) {
   if (!k) return true;
-  const now = Date.now(), age = (now - k.at) / 6e4, y = +ym.slice(0, 4), m = +ym.slice(4), end = Date.UTC(y, m, 1);
+  const now = Date.now(), age = (now - k.at) / 6e4, y = +ym.slice(0, 4), m = +ym.slice(4, 6), end = Date.UTC(y, m, 1);
   if (k.at > end + (k.g.some(g => g.state !== 'post') ? 30 : 3) * 864e5) return false;
-  return age > (k.g.some(womenHot) ? .8 : k.g.some(g => g.state === 'pre' && Math.abs(g.start - now) < 864e5) ? 30 : now >= Date.UTC(y, m - 1, 1) && now < end ? 180 : 1440);
+  return age > (k.g.some(tpHot) ? .8 : k.g.some(g => g.state === 'pre' && Math.abs(g.start - now) < 864e5) ? 30 : now >= Date.UTC(y, m - 1, 1) && now < end ? 180 : 1440);
 }
-const womenYear = () => { const d = new Date(); return d.getFullYear() - (d.getMonth() < 6 ? 1 : 0); };
-const womenKept = () => { const y = womenYear(), k = load('kdsWomen', null) || womenMem; return k && k.y === y && k.m ? k : { y, m: {} }; };
-async function womenLoad() {
-  const y = womenYear(), months = Array.from({ length: 12 }, (_, i) => (i < 6 ? y : y + 1) + String((i + 6) % 12 + 1).padStart(2, '0'));
-  const kept = womenKept(), want = months.filter(ym => womenStale(ym, kept.m[ym]));
+const tpYear = () => { const d = new Date(); return d.getFullYear() - (d.getMonth() < 6 ? 1 : 0); };
+const tpKept = () => { const y = tpYear(), k = load(tpTeam.keep, null) || tpMem; return k && k.y === y && k.m ? k : { y, m: {} }; };
+async function tpLoad() {
+  const y = tpYear(), months = Array.from({ length: 12 }, (_, i) => (i < 6 ? y : y + 1) + String((i + 6) % 12 + 1).padStart(2, '0'));
+  const kept = tpKept(), keys = tpTeam.urns.flatMap((u, i) => months.map(ym => ym + (i ? 'c' : ''))), want = keys.filter(k => tpStale(k, kept.m[k]));
   if (!want.length) return kept;
-  const got = await Promise.all(want.map(ym => fetch(bbcUrl('team:celtic-women', ym + '01', ym + new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(4), 0)).getUTCDate()))
-    .then(r => r.ok ? r.json() : null).then(d => d && d.eventGroups ? bbcEvents(d).map(womenGame).filter(Boolean) : null).catch(() => null)));
+  const got = await Promise.all(want.map(k => {
+    const ym = k.slice(0, 6), last = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(4), 0)).getUTCDate();
+    return fetch(bbcUrl(tpTeam.urns[k === ym ? 0 : 1], ym + '01', ym + last)).then(r => r.ok ? r.json() : null)
+      .then(d => d && d.eventGroups ? bbcEvents(d).map(tpGame).filter(Boolean) : null).catch(() => null);
+  }));
   // read again: another tab may have been at it
-  const all = womenKept();
-  want.forEach((ym, i) => { if (got[i]) all.m[ym] = { at: Date.now(), g: got[i] }; });
-  if (got.some(g => !g)) womenSt.err = Date.now();
-  womenMem = all;
-  if (got.some(Boolean)) try { save('kdsWomen', all); } catch (e) { /* full: kept for this page only */ }
+  const all = tpKept();
+  want.forEach((k, i) => { if (got[i]) all.m[k] = { at: Date.now(), g: got[i] }; });
+  if (got.some(g => !g)) tpSt.err = Date.now();
+  tpMem = all;
+  if (got.some(Boolean)) try { save(tpTeam.keep, all); } catch (e) { /* full: kept for this page only */ }
   return all;
 }
-function womenHost(heading) {
-  const host = document.createElement('kds-women');
+function tpHost(heading) {
+  const host = document.createElement('kds-team');
   boardPaint(host);
   host.style.display = 'block';
   const root = host.attachShadow({ mode: 'open' }), scores = '.next .mid:not(.v), .form .r, .g .sc .r:not(.ko)';
@@ -11857,6 +11895,12 @@ function womenHost(heading) {
     ${celticCss}
     ${tableCss}
     .next { margin:0 10px; }
+    .next .tm .nocrest { display:flex; align-items:center; justify-content:center; box-sizing:border-box; border:1px solid var(--k-edge); border-radius:50%;
+      background:var(--k-chip); font:bold 13px sans-serif; color:var(--k-soft); -webkit-text-fill-color:var(--k-soft); }
+    .next .tm .nocrest::before { content:attr(data-i); }
+    .next .tm .nocrest:not([data-i]), .g .who .nocrest { display:none; }
+    .body > .lead { margin:10px 4px 0; }
+    .body > .lead span { display:inline-block; }
     .ln { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:4px 10px; margin:8px 12px 0; font-size:12px;
       color:var(--k-soft); -webkit-text-fill-color:var(--k-soft); }
     .ln:empty { display:none; }
@@ -11883,34 +11927,34 @@ function womenHost(heading) {
       color:var(--k-hi); -webkit-text-fill-color:var(--k-hi); }
     ${spoilOn() ? scores + ' { ' + spoilMask + ' } .next .more { display:none; }' : ''}
   </style><div class="wb"><div class="hoops"></div>
-    <button class="hd" type="button"><b>Celtic Women</b><span class="s"></span><i></i></button>
+    <button class="hd" type="button"><b>${tpTeam.name}</b><span class="s"></span><i></i></button>
     <div class="inner"><div class="top"><div class="msg">Loading…</div></div><div class="ln"></div>
       <div class="tabs">${[['fx', 'Fixtures'], ['res', 'Results'], ['tb', 'Table']].map(([k, w]) => `<button type="button" data-t="${k}">${w}</button>`).join('')}</div>
       <div class="body"></div></div></div>`);
-  root.querySelector('.hd').onclick = () => { sportFold('women', !sportFold('women')); womenDraw(); };
-  root.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { womenSt.tab = womenSt.tab === b.dataset.t ? '' : b.dataset.t; womenSt.all = false; womenBody(); });
+  root.querySelector('.hd').onclick = () => { sportFold(tpTeam.key, !sportFold(tpTeam.key)); tpDraw(); };
+  root.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tpSt.tab = tpSt.tab === b.dataset.t ? '' : b.dataset.t; tpSt.all = false; tpBody(); });
   if (spoilOn()) root.addEventListener('click', e => { if (e.target.closest(scores)) { e.preventDefault(); e.stopPropagation(); spoilAsk(); } }, true);
   (heading.closest('h1, h2, h3, h4') || heading).after(host);
   return host;
 }
-function womenDraw() {
-  const host = document.querySelector('kds-women');
+function tpDraw() {
+  const host = document.querySelector('kds-team');
   if (!host) return;
-  const q = x => host.shadowRoot.querySelector(x), all = womenKept(), games = womenGames(all), spoil = spoilOn(), shut = !!sportFold('women');
-  const next = games.find(g => g.state === 'in') || games.find(g => g.state === 'pre' && !womenOff(g) && !womenLate(g)), live = next && next.state === 'in';
-  const done = games.filter(g => g.state === 'post'), t = womenSt.t;
+  const q = x => host.shadowRoot.querySelector(x), all = tpKept(), games = tpGames(all), spoil = spoilOn(), shut = !!sportFold(tpTeam.key);
+  const next = games.find(g => g.state === 'in') || games.find(g => g.state === 'pre' && !tpOff(g) && !tpLate(g)), live = next && next.state === 'in';
+  const done = games.filter(g => g.state === 'post'), t = tpSt.t;
   q('.wb').classList.toggle('shut', shut);
   // the title bar: folded, the next game in a few words
   const s = q('.hd .s'), w = next && celticWhen(next.start);
   q('.hd i').textContent = shut ? '▸' : '▾';
   s.className = 's' + (live ? ' live' : '');
   s.textContent = !shut || !next ? '' : live ? '● ' + (spoil ? 'LIVE' : next.us + '-' + next.them + ' ' + (next.detail || next.clock))
-    : `${teamShort(next.opp)} (${next.neutral ? 'N' : next.home ? 'H' : 'A'}) · ${w.wd} ${w.day} ${w.mon}`;
+    : `${(tpTeam.short || teamShort)(next.opp)} (${next.neutral ? 'N' : next.home ? 'H' : 'A'}) · ${w.wd} ${w.day} ${w.mon}`;
   // the next game, with the scorers so far while it's on
   const top = q('.top');
   top.textContent = '';
   if (next) {
-    const card = celticCard(next);
+    const card = celticCard(next, tpTeam.us);
     if (live) {
       const d = document.createElement('div'), left = next.neutral && !next.home ? 1 : 0;
       d.className = 'more';
@@ -11918,71 +11962,92 @@ function womenDraw() {
       card.append(d);
     } else if (next.timeValid && next.start < Date.now()) card.querySelector('.info').append(' · no score yet');
     top.append(card);
-  } else if (!Object.keys(all.m).length || (womenSt.err && !games.length)) {
-    top.innerHTML = '<div class="msg">' + (womenSt.err ? 'The games couldn\'t be loaded from the BBC.<button type="button">Try again</button>' : 'Loading…') + '</div>';
-    if (womenSt.err) top.querySelector('button').onclick = () => { womenSt.err = 0; womenDraw(); womenPanel(); };
+  } else if (!Object.keys(all.m).length || (tpSt.err && !games.length)) {
+    top.innerHTML = '<div class="msg">' + (tpSt.err ? 'The games couldn\'t be loaded from the BBC.<button type="button">Try again</button>' : 'Loading…') + '</div>';
+    if (tpSt.err) top.querySelector('button').onclick = () => { tpSt.err = 0; tpDraw(); tpPanel(); };
   } else top.innerHTML = '<div class="msg">No games to come yet.</div>';
   // the place in the league (once this season's under way) and the last five
   const ln = q('.ln'), me = t && t.groups.map(g => celticRow(g.rows)).find(Boolean);
   ln.textContent = '';
-  if (me && !spoil && done.some(g => /^SWPL/.test(g.comp))) { const p = document.createElement('span'); p.textContent = ordinal(me.rank) + ' in ' + (t.name || 'the league') + ' · ' + me.pts + ' pts'; ln.append(p); }
+  if (me && !spoil && done.some(g => tpTeam.ours.test(g.comp))) { const p = document.createElement('span'); p.textContent = ordinal(me.rank) + ' in ' + (tpTeam.place || t.name || 'the league') + ' · ' + me.pts + ' pts'; ln.append(p); }
   if (done.length) ln.append(celticForm(done.slice(-5)));
-  womenBody();
+  tpBody();
+}
+// this season's scorers: "Clearie 24 · Turley 8 · C. Daly, Dargie 7", about six names, those level together (the initial only where two share
+// a surname). Nothing when more than a tenth of the goals have no name (the women's Scottish Cup games: 17 in one)
+function tpScorers(games) {
+  const by = {}, last = n => n.replace(/^\p{L}\.\s+/u, '');
+  let goals = 0, known = 0;
+  games.filter(g => g.state === 'post').forEach(g => {
+    const id = g.ev.teams[g.home ? 0 : 1].id;
+    goals += +g.us || 0;
+    (g.ev.goals || []).filter(x => x.team === id).forEach(x => { known++; if (!x.og && x.who) by[x.who] = (by[x.who] || 0) + 1; });
+  });
+  const names = Object.keys(by), out = [];
+  if (!names.length || known < goals * .9) return '';
+  [...new Set(Object.values(by))].sort((a, b) => b - a).reduce((n, c) => {
+    const who = names.filter(x => by[x] === c).map(x => names.some(y => y !== x && last(y) === last(x)) ? x : last(x)).sort((a, b) => last(a).localeCompare(last(b)));
+    if (n + who.length <= 6 || !out.length) out.push(`<span><b>${moreEsc(who.join(', '))}</b> ${c}</span>`); else return 99;
+    return n + who.length;
+  }, 0);
+  return 'Scorers: ' + out.join(' · ') + (known < goals ? ` · ${goals - known} not named` : '');
 }
 // the list or table that's open
-function womenBody() {
-  const root = document.querySelector('kds-women').shadowRoot, q = x => root.querySelector(x), all = womenKept(), games = womenGames(all);
-  const { tab, t } = womenSt;
+function tpBody() {
+  const root = document.querySelector('kds-team').shadowRoot, q = x => root.querySelector(x), all = tpKept(), games = tpGames(all);
+  const { tab, t } = tpSt;
   q('.wb').classList.toggle('open', !!tab);
   root.querySelectorAll('.tabs button').forEach(b => { const on = b.dataset.t === tab; b.classList.toggle('on', on); b.textContent = b.textContent.replace(/ [▾▴]$/, '') + (on ? ' ▴' : ' ▾'); });
   const body = q('.body'), note = words => { const d = document.createElement('div'); d.className = 'src'; d.textContent = words; body.append(d); };
   body.textContent = '';
   if (!tab) return;
   if (tab === 'tb') {
-    if (!t) { body.innerHTML = '<div class="msg">' + (womenSt.err ? 'The table couldn\'t be loaded from the BBC.' : 'Loading…') + '</div>'; return; }
+    if (!t) { body.innerHTML = '<div class="msg">' + (tpSt.err ? 'The table couldn\'t be loaded from the BBC.' : 'Loading…') + '</div>'; return; }
     body.append(tableEl(t, [], false, null, t.form));
-    return note('BBC Sport');
+    return note('BBC Sport' + tpTeam.note(tab, all.y));
   }
-  const list = tab === 'fx' ? games.filter(g => g.state !== 'post' && !womenLate(g)) : games.filter(g => g.state === 'post' || womenLate(g)).reverse();
-  if (!list.length) body.innerHTML = `<div class="msg">${!games.length && womenSt.err ? 'The games couldn\'t be loaded from the BBC.' : tab === 'fx' ? 'No games to come yet.' : 'No results yet this season.'}</div>`;
+  const list = tab === 'fx' ? games.filter(g => g.state !== 'post' && !tpLate(g)) : games.filter(g => g.state === 'post' || tpLate(g)).reverse();
+  if (!list.length) body.innerHTML = `<div class="msg">${!games.length && tpSt.err ? 'The games couldn\'t be loaded from the BBC.' : tab === 'fx' ? 'No games to come yet.' : 'No results yet this season.'}</div>`;
+  const who = tab === 'res' && !spoilOn() && tpScorers(games);
+  if (who) { const d = document.createElement('div'); d.className = 'lead'; d.innerHTML = who; body.append(d); }
   let month = '';
-  list.slice(0, womenSt.all || list.length < 9 ? 99 : 6).forEach(g => {
+  list.slice(0, tpSt.all || list.length < 9 ? 99 : 6).forEach(g => {
     const m = celticWhen(g.start).month, row = celticLine(g);
     if (m !== month) body.append(celticMonth(month = m));
     body.append(row);
-    if (g.state === 'pre') { if (womenLate(g) && !womenOff(g)) row.querySelector('.sc').innerHTML = '<span class="r ko">–</span><span class="in">no result yet</span>'; return; }
+    if (g.state === 'pre') { if (tpLate(g) && !tpOff(g)) row.querySelector('.sc').innerHTML = '<span class="r ko">–</span><span class="in">no result yet</span>'; return; }
     if (spoilOn()) return;
     // tap: who scored
-    const open = womenSt.open.has(g.id);
+    const open = tpSt.open.has(g.id);
     row.classList.add('tap');
     row.classList.toggle('open', open);
     row.querySelector('.sc .r').insertAdjacentHTML('afterend', `<span class="ar">${open ? '▴' : '▾'}</span>`);
-    row.onclick = () => { if (open) womenSt.open.delete(g.id); else womenSt.open.add(g.id); womenBody(); };
+    row.onclick = () => { if (open) tpSt.open.delete(g.id); else tpSt.open.add(g.id); tpBody(); };
     if (open) { const d = document.createElement('div'); d.className = 'more'; gameDetails(d, { ev: g.ev, h: 0, a: 1, heads: true }, true); body.append(d); }
   });
   if (list.length > 8) {
     const b = document.createElement('button');
     b.className = 'tless';
-    b.textContent = womenSt.all ? 'Show less ▴' : 'All ' + list.length + (tab === 'fx' ? ' games' : ' results') + ' ▾';
-    b.onclick = () => { womenSt.all = !womenSt.all; womenBody(); };
+    b.textContent = tpSt.all ? 'Show less ▴' : 'All ' + list.length + (tab === 'fx' ? ' games' : ' results') + ' ▾';
+    b.onclick = () => { tpSt.all = !tpSt.all; tpBody(); };
     body.append(b);
   }
-  note('BBC Sport' + (!womenCup[all.y] ? ' · no League Cup games in its list' : tab === 'res' ? ' · League Cup results added by hand' : ''));
+  note('BBC Sport' + tpTeam.note(tab, all.y));
 }
 // drawn from what's kept, then again when something has changed; every minute (the start list), each part asked only when it's due.
 // The BBC not answering: again after five minutes, or a minute while a game's on
-async function womenPanel() {
-  const heading = womenThread();
-  if (!heading || womenBusy) return;
-  if (!document.querySelector('kds-women')) { womenHost(heading); womenDraw(); }
-  if (Date.now() - womenSt.err < 5 * 6e4 && !womenGames(womenKept()).some(womenHot)) return;
-  womenBusy = true;
-  womenSt.err = 0;
-  const [all, t] = await Promise.all([womenLoad(), tableGet('sco.w')]).finally(() => { womenBusy = false; });
-  if (t) womenSt.t = t; else womenSt.err = Date.now();
-  const games = womenGames(all), next = games.find(g => g.state === 'pre' && g.start > Date.now());
-  const now = JSON.stringify([games, (womenSt.t || {}).at, !womenSt.err, next && agoWords(next.start - Date.now())]);
-  if (now !== womenSt.was) { womenSt.was = now; womenDraw(); }
+async function tpPanel() {
+  const heading = tpThread();
+  if (!heading || tpBusy) return;
+  if (!document.querySelector('kds-team')) { tpHost(heading); tpDraw(); }
+  if (Date.now() - tpSt.err < 5 * 6e4 && !tpGames(tpKept()).some(tpHot)) return;
+  tpBusy = true;
+  tpSt.err = 0;
+  const [all, t] = await Promise.all([tpLoad(), tableGet(tpTeam.league)]).finally(() => { tpBusy = false; });
+  if (t) tpSt.t = t; else tpSt.err = Date.now();
+  const games = tpGames(all), next = games.find(g => g.state === 'pre' && g.start > Date.now());
+  const now = JSON.stringify([games, (tpSt.t || {}).at, !tpSt.err, next && agoWords(next.start - Date.now())]);
+  if (now !== tpSt.was) { tpSt.was = now; tpDraw(); }
 }
 
 // ---------- ☘️ Players (2.70) ----------
@@ -14530,10 +14595,8 @@ function trackReading() {
       const first = spot.n + 1;
       const there = () => onScreenNumbers().some(n => n >= first);
       if (there()) return;
-      const jump = makeButton('▼ ' + (total - spot.n) + ' new', () => { jump.remove(); goToNumber(location.href, first, findPer()); });
+      const jump = makeFloat('pill', '▼ ' + (total - spot.n) + ' new', () => { jump.remove(); goToNumber(location.href, first, findPer()); });
       jump.title = 'Go to the first post since you were last here (#' + first + ')';
-      jump.style.cssText += 'position:fixed;left:12px;bottom:15px;z-index:999999;font-size:14px !important;';
-      jump.dataset.kdsFloat = 'left';
       document.body.appendChild(jump);
       keepOnScreen();
       const gone = () => { if (there()) { jump.remove(); window.removeEventListener('scroll', gone); } };
@@ -14545,13 +14608,11 @@ function trackReading() {
     const seen = onScreenNumbers();
     const furthest = postNumbers().map(l => Number(l.textContent.trim().slice(1)));
     if (!furthest.length || (seen.length && Math.max(...seen) >= spot.n)) return;
-    const back = makeButton('↩ Back to #' + spot.n, () => {
+    const back = makeFloat('pill', '↩ Back to #' + spot.n, () => {
       back.remove();
       if (furthest.includes(spot.n)) goToPost(spot.n);
       else location.href = spot.url + '#kdsPost=' + spot.n;
     });
-    back.style.cssText += 'position:fixed;left:12px;bottom:15px;z-index:999999;font-size:14px !important;';
-    back.dataset.kdsFloat = 'left';
     document.body.appendChild(back);
     keepOnScreen();
     const gone = () => {
@@ -15028,12 +15089,10 @@ function livePill() {
   let pill = document.querySelector('[data-kds-livepill]');
   if (!liveFresh.length) { if (pill) pill.remove(); return; }
   if (!pill) {
-    document.querySelectorAll('[data-kds-float=left]').forEach(e => e.remove());
-    pill = makeButton('', () => { const p = liveFresh[0]; pill.remove(); if (p) p.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
+    document.querySelectorAll('[data-kds-float=pill]').forEach(e => e.remove());
+    pill = makeFloat('pill', '', () => { const p = liveFresh[0]; pill.remove(); if (p) p.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
     pill.dataset.kdsLivepill = '1';
     pill.title = 'New posts came in below';
-    pill.style.cssText += 'position:fixed;left:12px;bottom:15px;z-index:999999;font-size:14px !important;';
-    pill.dataset.kdsFloat = 'left';
     document.body.appendChild(pill);
     keepOnScreen();
   }
@@ -15593,7 +15652,9 @@ const sportFeeds = [
   // F1: one Grand Prix weekend at a time (‹ › along ESPN's calendar), drivers' and constructors' championships
   { id: 'f1', name: 'F1', icon: '🏁', path: 'racing/f1', title: /\bF1\b|\bFormula (1|One)\b/i, mode: 'race' },
   // tennis: the men's (ATP) and women's (WTA) feeds together, a day at a time; Grand Slams come in both
-  { id: 'tennis', name: 'Tennis', icon: '🎾', path: 'tennis/atp', paths: ['tennis/atp', 'tennis/wta'], title: /\btennis\b|\bATP\b|\bWTA\b/i, mode: 'tennis' }
+  { id: 'tennis', name: 'Tennis', icon: '🎾', path: 'tennis/atp', paths: ['tennis/atp', 'tennis/wta'], title: /\btennis\b|\bATP\b|\bWTA\b/i, mode: 'tennis' },
+  // golf (3.39): a week at a time, with the PGA Tour, DP World Tour, LIV and LPGA together (see Golf, below)
+  { id: 'golf', name: 'Golf', icon: '⛳', path: 'golf', title: /\bgolf(ers?|ing)?\b|\bPGA\b|\b(Ryder|Solheim) Cup\b|\bAugusta\b|\bOpen Championship\b|^the open(?=\s*($|[\d\-–:|(]|at\b|champ))/i, mode: 'golf' }
 ];
 const sportState = {};   // feed id -> { data, week, type, at }
 // only threads in the Sport forum (f19, or a forum under it): a thread elsewhere with "NFL" or "F1" in its title is left alone
@@ -15605,7 +15666,7 @@ function inSportForum() {
   return /\bsport-f19\b|[?&]f=19\b/.test(location.href) || !!document.querySelector('.breadcrumbs a[href*="sport-f19"]');
 }
 function sportFeed() {
-  if (!cfg.sportPanels || !threadId || !inSportForum()) return null;
+  if (!cfg.sportPanels || !threadId || !inSportForum() || current === 'Office') return null;   // (Office hides the panel)
   const bar = document.querySelector('h2.topic-title');
   const title = tidy((bar || document.querySelector('title') || {}).textContent || '');
   return sportFeeds.find(f => f.title.test(title)) || null;
@@ -15853,6 +15914,7 @@ const sportOpen = new Set();   // games with their ▾ details open
 const sportDays = new Map();   // day folded / opened by a tap (else: days that are over fold)
 async function sportPanel(pick) {
   const feed = sportFeed();
+  if (feed && feed.mode === 'golf') return golfPanel(pick);
   if (!feed || sportBusy) return;
   sportBusy = true;
   const st = sportState[feed.id] = sportState[feed.id] || {};
@@ -15881,8 +15943,11 @@ async function sportPanel(pick) {
 }
 function sportDraw(feed) {
   const st = sportState[feed.id];
-  const d = st.data;
-  const race = feed.mode === 'race', tennis = feed.mode === 'tennis';
+  const race = feed.mode === 'race', tennis = feed.mode === 'tennis', golf = feed.mode === 'golf';
+  // (golf keeps its own: a calendar, and a leaderboard for each tournament)
+  const d = golf ? {} : st.data;
+  const gWeeks = golf ? [...new Set(st.list.map(e => golfWeek(e.start)))] : [], gAt = gWeeks.indexOf(st.wk);
+  const gEv = golf ? st.list.find(e => e.id === st.id) : null, gBoard = golf ? st.boards[st.id] || {} : {};
   const ev = race ? (d.events || [])[0] : null;
   const games = race || tennis ? [] : (d.events || []).map(sportGame).sort((a, b) => a.start - b.start || (a.home.name > b.home.name ? 1 : -1));
   const t = themes[current];
@@ -15930,13 +15995,13 @@ function sportDraw(feed) {
           flag: ((x.athlete || {}).flag || {}).href || '', country: ((x.athlete || {}).flag || {}).alt || '' })),
       tv: [].concat(...(c.broadcasts || []).map(b => b.names || [])).join(', ') };
   }) : [];
-  const head = feed.icon + ' ' + feed.name + ' · ' + (tennis ? dayWord || 'Today' : race ? (ev ? gpName(ev.name).replace(/Grand Prix/, 'GP') : 'No race') : dayMode ? dayWord || 'Today'
+  const head = feed.icon + ' ' + feed.name + ' · ' + (golf ? sportTab('golf') === 'season' ? 'Season' : golfDates(gEv.start, gEv.end) : tennis ? dayWord || 'Today' : race ? (ev ? gpName(ev.name).replace(/Grand Prix/, 'GP') : 'No race') : dayMode ? dayWord || 'Today'
     : label || (week ? feed.round + ' ' + week : 'This week'));
-  const nav = tennis ? !!espnDate : race ? rcal.length > 0 : dayMode ? !!espnDate : weeks.length > 0;
-  const prevOff = race ? rIdx <= 0 : !dayMode && !tennis && weeks.indexOf(+week) <= 0;
-  const nextOff = race ? rIdx < 0 || rIdx >= rcal.length - 1 : !dayMode && !tennis && weeks.indexOf(+week) >= weeks.length - 1;
+  const nav = golf ? true : tennis ? !!espnDate : race ? rcal.length > 0 : dayMode ? !!espnDate : weeks.length > 0;
+  const prevOff = golf ? gAt <= 0 : race ? rIdx <= 0 : !dayMode && !tennis && weeks.indexOf(+week) <= 0;
+  const nextOff = golf ? gAt >= gWeeks.length - 1 : race ? rIdx < 0 || rIdx >= rcal.length - 1 : !dayMode && !tennis && weeks.indexOf(+week) >= weeks.length - 1;
   const tMatches = tennis ? tennisMatches(d) : [];
-  const live = tennis ? tMatches.filter(m => m.state === 'in').length : race ? sessions.filter(x => x.state === 'in').length : games.filter(g => g.state === 'in').length;
+  const live = golf ? golfOn(gBoard.ev) : tennis ? tMatches.filter(m => m.state === 'in').length : race ? sessions.filter(x => x.state === 'in').length : games.filter(g => g.state === 'in').length;
   const shut = !!sportFold(feed.id);
 
   let host = document.querySelector('kds-sport');
@@ -16353,19 +16418,59 @@ function sportDraw(feed) {
     table.st tr.rr span { display:inline-block; margin:0 8px 2px 0; }
     table.st tr.rr b { opacity:.7; font-weight:normal; }
     .legend { padding:6px 10px; font-size:10px; opacity:.6; border-top:1px solid ${pal.rule}; }
+    /* golf */
+    .big { font-size:9px; font-weight:bold; letter-spacing:.5px; text-transform:uppercase; color:${pal.accent}; border:1px solid ${pal.accent};
+      border-radius:${classic ? '0' : '7px'}; padding:0 5px; margin-left:3px; white-space:nowrap; vertical-align:1px; }
+    table.st.gf { table-layout:fixed; }
+    table.st.gf td { padding-left:0; padding-right:0; overflow:hidden; }
+    table.st.gf td:first-child { width:48px; padding-left:10px; }
+    table.st.gf td:nth-child(2) { width:auto; padding-right:6px; }
+    table.st.gf td.t { width:38px; font-weight:bold; }
+    table.st.gf td.r { width:28px; opacity:.85; }
+    table.st.gf td.d { width:46px; }
+    table.st.gf td.h { width:54px; }
+    table.st.gf td:last-child { padding-right:10px; }
+    table.st.gf td.r:last-child { width:38px; }
+    table.st.gf td.h:last-child { width:62px; }
+    table.st.gf tr.th td { opacity:.7; font-weight:normal; }
+    table.st.gf tr.our td:first-child { background:linear-gradient(${fx.edge},${fx.edge}) left/3px 100% no-repeat; }
+    table.st.gf tr.our .nm { font-weight:bold; }
+    table.st.gf tr.rr td, table.st.gf tr.hh td { padding-right:10px; }
+    table.st.gf tr.hh td { padding-top:7px; color:${pal.accent}; opacity:1; }
+    .pr .tn .nm { white-space:normal; }
+    .gf .un, .cup .won { color:${pal.accent}; }
+    .gf .tn .fl { margin-right:0; }
+    button.all { display:block; width:100%; text-align:center; padding:8px 10px; font-size:12px; font-weight:bold; color:${pal.accent}; border-top:1px solid ${pal.rule}; }
+    button.retry { color:${pal.accent}; font-weight:bold; text-decoration:underline; margin-left:4px; }
+    .tee .line { align-items:flex-start; }
+    .tee .who { flex:1; min-width:0; display:flex; flex-wrap:wrap; gap:2px 12px; }
+    .tee .who span:not(.fl) { white-space:nowrap; }
+    .tee .our { font-weight:bold; }
+    .cup { display:flex; align-items:center; gap:10px; padding:10px; border-top:1px solid ${pal.rule}; font-size:15px; font-weight:bold; }
+    .cup .sd1 { flex:1; min-width:0; display:flex; align-items:center; gap:4px; }
+    .cup .sd1.r { flex-direction:row-reverse; text-align:right; }
+    .cup .sd1.r .fl { margin:0 0 0 5px; }
+    .cup .pts { font-size:22px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+    .tm .res { font-weight:bold; white-space:nowrap; }
+    .gs { display:flex; align-items:center; gap:8px; width:100%; padding:5px 10px; border-top:1px solid ${pal.rule}; font-size:12px; }
+    .gs .dt { width:66px; flex:none; font-weight:bold; font-variant-numeric:tabular-nums; }
+    .gs .dt small { display:block; font-size:9px; font-weight:normal; opacity:.7; }
+    .gs .nm { flex:1; min-width:0; }
+    .gs .wn { max-width:46%; text-align:right; font-size:11px; }
     @media (max-width:420px) { .more { padding-left:10px; } .ko { width:64px; } }`)}</style>
     <div class="sp${shut ? ' shut' : ''}">
       <div class="hd">
-        <button class="ttl fold">${esc(head)}${live ? `<span class="tag">${live} LIVE</span>` : ''}</button>
+        <button class="ttl fold">${esc(head)}${live ? `<span class="tag">${golf ? '' : live + ' '}LIVE</span>` : ''}</button>
         ${nav && tab === 'games' ? `<button class="wk prev" ${prevOff ? 'disabled' : ''} aria-label="Before">‹</button>
         <button class="wk next" ${nextOff ? 'disabled' : ''} aria-label="After">›</button>` : ''}
         <button class="ar fold">${shut ? '▸' : '▾'}</button>
       </div>
       <div class="body">
-        <div class="tabs">${(tennis ? [['games', 'Matches'], ['draw', 'Draw'], ['table', 'Rankings']] : race ? [['games', 'Weekend'], ['table', 'Drivers'], ['playoffs', 'Teams']]
+        <div class="tabs">${(golf ? [['games', 'Leaderboard'], ['season', 'Season']] : tennis ? [['games', 'Matches'], ['draw', 'Draw'], ['table', 'Rankings']] : race ? [['games', 'Weekend'], ['table', 'Drivers'], ['playoffs', 'Teams']]
           : [['games', 'Games'], ['table', 'Standings'], ['playoffs', 'Playoffs']]).map(([k, w]) =>
           `<button class="tab${tab === k ? ' on' : ''}" data-tab="${k}">${w}</button>`).join('')}</div>
-        ${tab !== 'games' ? tables() + `<div class="foot"><span class="upd">${(tennis && tab === 'draw' ? st.at : st.standAt) ? 'ESPN · ' + sportTime(tennis && tab === 'draw' ? st.at : st.standAt, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : ''}</span></div>` : `
+        ${golf ? golfView(st, tab, { esc, chips, flagImg }) + (tab === 'season' ? '' : `<div class="foot">${st.moved ? '<button class="now" style="text-decoration:underline">Back to the latest</button>' : ''}
+          <span class="upd">${gBoard.at ? 'ESPN · ' + sportTime(gBoard.at, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : ''}</span></div>`) : tab !== 'games' ? tables() + `<div class="foot"><span class="upd">${(tennis && tab === 'draw' ? st.at : st.standAt) ? 'ESPN · ' + sportTime(tennis && tab === 'draw' ? st.at : st.standAt, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : ''}</span></div>` : `
         ${tennis ? tennisDay() : race ? weekend() : days.map(dd => `<button class="dy" data-key="${esc(dd.key)}"><span>${esc(dd.day)}${dd.day === today ? '<span class="tag">Today</span>' : ''}</span>
           <span class="cnt">${dd.shut ? dd.games.length + (dd.games.length > 1 ? ' games' : ' game') + ' ▸' : '▾'}</span></button>${dd.shut ? '' : dd.games.map(row).join('')}`).join('')
           || `<div class="none">No games ${dayMode ? 'that day' : 'this week'}.</div>`}
@@ -16378,8 +16483,16 @@ function sportDraw(feed) {
   root.querySelectorAll('.fold').forEach(b => b.onclick = () => {
     sportFold(feed.id, !q('.sp').classList.contains('shut'));
     sportDraw(feed);
+    if (golf) golfLoad(feed);
   });
   const go = step => {
+    if (golf) {
+      // (the week before or after with golf in it: the same tour's tournament if it has one)
+      const evs = golfIn(st.list, gWeeks[gAt + step]);
+      sportOpen.clear();
+      if (evs.length) golfPanel({ id: (evs.find(e => e.tour === gEv.tour) || evs[0]).id });
+      return;
+    }
     if (race) {
       const next = rcal[rIdx + step];
       if (rIdx < 0 || !next) return;
@@ -16410,9 +16523,10 @@ function sportDraw(feed) {
   root.querySelectorAll('.tab').forEach(b => b.onclick = () => {
     sportTab(feed.id, b.dataset.tab);
     sportDraw(feed);
+    if (golf) golfLoad(feed);
     if (/^(table|playoffs)$/.test(b.dataset.tab)) sportStandings(feed);
   });
-  root.querySelectorAll('button.dy').forEach(b => b.onclick = () => {
+  root.querySelectorAll('button.dy[data-key]').forEach(b => b.onclick = () => {
     const dd = days.find(x => x.key === b.dataset.key);
     if (dd) sportDays.set(dd.key, !dd.shut);
     sportDraw(feed);
@@ -16430,16 +16544,479 @@ function sportDraw(feed) {
     if (sportOpen.has(id)) sportOpen.delete(id); else sportOpen.add(id);
     sportDraw(feed);
   });
-  root.querySelectorAll('.g .line').forEach(b => b.onclick = () => {
+  root.querySelectorAll('.g[data-id] .line').forEach(b => b.onclick = () => {
     const id = b.parentElement.dataset.id;
     if (sportOpen.has(id)) sportOpen.delete(id); else sportOpen.add(id);
     sportDraw(feed);
   });
+  if (golf) golfWire(root, feed);
 }
 document.addEventListener('visibilitychange', () => {
   const feed = !document.hidden && sportFeed(), st = feed && sportState[feed.id];
   if (st && Date.now() - (st.at || 0) > 60e3) sportPanel();
 });
+
+// ---------- Golf (3.39), a mode of the games panel ----------
+// Week by week, with a chip for each tournament on that week (PGA Tour, DP World Tour, LIV, LPGA): ESPN keeps the majors and the
+// Scottish Open in the PGA Tour's list only, so going tour by tour would miss them. The leaderboard: the top ten, the Scots and
+// Irish who are further down, and everyone at a tap; the rounds once it's over, today's score and the holes played while it's on, tee
+// times before that. The Ryder Cup and the like match by match. Season: what's coming up and who won.
+// From ESPN (CORS *): <tour>/scoreboard?dates=<a Tuesday> is the season's calendar and nothing more (2KB: nobody plays on a Tuesday),
+// leaderboard?event=<id> one tournament (27KB for 156 players), v2/scoreboard/header?sport=golf&league=<tour>&dates=<yyyymm> a month
+// of them with the first 25 of each (3-14KB). It has no season tables or world rankings.
+// No live round had been seen when this was written (none is played from mid-December to mid-January): what a player half-way through
+// one looks like is worked out from finished ones, so it's all read loosely.
+const golfTours = { pga: 'PGA Tour', eur: 'DP World Tour', liv: 'LIV Golf', lpga: 'LPGA' };
+const golfUrl = 'https://site.api.espn.com/apis/';
+// without the sponsor's tail ("... pres. by Mastercard", "... hosted by Sir Nick Faldo", "Open de Portugal | Cascais")
+const golfName = n => String(n || '').replace(/\s*\|.*$/, '').replace(/\s+(pres\.?|presented|powered|driven|hosted)\s+by\b.*$/i, '')
+  .replace(/^the (?=[A-Z])/, 'The ').trim();
+// the week something's in, Monday to Sunday, as a number
+const golfWeek = ms => Math.floor((ms / 864e5 + 3) / 7);
+const golfMajor = e => e.tour === 'lpga'
+  ? /^(the )?(chevron champ|amundi evian champ|(aig )?women['’]s (british )?open|u\.?s\.? women['’]s open|kpmg women['’]s pga)/i.test(e.name)
+  : e.tour === 'pga' && /^(the )?(masters( tournament)?|pga championship|u\.?s\.? open|open( championship)?)$/i.test(e.name);
+const golfFirst = e => e.tour === 'pga' && golfMajor(e) || /\b(ryder|solheim|presidents) cup\b/i.test(e.name);
+const golfTeams = e => /\b(ryder|solheim|presidents|team) cup\b|international crown/i.test(e.name);
+const golfOurs = /^(Scotland|Ireland|Northern Ireland)$/;
+
+// every tour's calendar, kept for half a day: [{ id, tour, name, start, end }] by date
+async function golfCalendar() {
+  const kept = load('kdsGolf', {}), now = Date.now();
+  if (kept.v === 1 && (kept.list || []).length && Math.abs(now - kept.at) < 12 * 36e5) return kept.list;
+  const season = async (tour, ms) => {
+    const tuesday = new Date(ms - (new Date(ms).getUTCDay() + 5) % 7 * 864e5).toISOString().slice(0, 10).replace(/-/g, '');
+    const r = await fetch(golfUrl + 'site/v2/sports/golf/' + tour + '/scoreboard?dates=' + tuesday, { cache: 'no-store' });
+    if (!r.ok) throw new Error('ESPN ' + r.status);
+    return ((((await r.json()).leagues || [])[0] || {}).calendar || []).filter(c => c && c.id && c.startDate && c.label)
+      .map(c => ({ id: String(c.id), tour, name: golfName(c.label), start: Date.parse(c.startDate), end: Date.parse(c.endDate || c.startDate) }))
+      .filter(e => e.start).sort((a, b) => a.start - b.start);
+  };
+  let missed = false;
+  const lists = await Promise.all(Object.keys(golfTours).map(async tour => {
+    try {
+      const a = await season(tour, now), more = [], d = new Date(now);
+      // nothing left to come: next season's too (they start in January or February, the DP World Tour's in November);
+      // only just begun: the one before as well
+      if (!a.some(e => e.start > now)) more.push(season(tour, Date.UTC(d.getUTCFullYear() + (d.getUTCMonth() ? 1 : 0), 1, 14)));
+      if (!a.length || a[0].start > now - 120 * 864e5) more.push(season(tour, (a.length ? a[0].start : now) - 70 * 864e5));
+      const seen = new Set();
+      return [].concat(a, ...await Promise.all(more.map(p => p.catch(() => { missed = true; return []; })))).filter(e => !seen.has(e.id) && seen.add(e.id));
+    } catch (e) { missed = true; return (kept.list || []).filter(x => x.tour === tour); }
+  }));
+  const list = [].concat(...lists).sort((a, b) => a.start - b.start);
+  if (!list.length) throw new Error('ESPN');
+  // (one that didn't come: asked for again in half an hour, not at every page)
+  try { save('kdsGolf', { v: 1, at: missed ? now - 11.5 * 36e5 : now, list }); } catch (e) { /* full: not kept */ }
+  return list;
+}
+// the tournaments of one week: a men's major first, or the Ryder Cup and the like, then each tour's main one, and the second ones
+function golfIn(list, wk) {
+  const tours = Object.keys(golfTours), had = {};
+  return list.filter(e => golfWeek(e.start) === wk).map((e, i) => {
+    const second = had[e.tour];
+    had[e.tour] = true;
+    return { e, i, k: golfFirst(e) ? 0 : second || /q-?school|qualifying/i.test(e.name) ? 2 : 1, t: tours.indexOf(e.tour) };
+  }).sort((a, b) => a.k - b.k || a.t - b.t || a.i - b.i).map(x => x.e);
+}
+// the week to open with: this one from the evening two days before the first tee shot (when tee times are out), else the last with golf in it
+function golfNow(list) {
+  const begun = list.filter(e => e.start - 36 * 36e5 <= Date.now());
+  return golfWeek(begun.length ? Math.max(...begun.map(e => e.start)) : list[0].start);
+}
+
+// one tournament, from ESPN's leaderboard: just what's shown, so a few can be kept
+function golfParse(ev) {
+  // (match play comes as lists inside the list, one for each session)
+  const lists = (ev.competitions || []).map(c => Array.isArray(c) ? c : [c]).filter(l => l[0]);
+  const main = (lists[0] || [])[0] || {}, T = ev.tournament || {}, system = (T.scoringSystem || {}).name || '';
+  const type = (main.status || {}).type || (ev.status || {}).type || {};
+  const host = (ev.courses || []).find(c => c.host) || (ev.courses || [])[0] || {}, addr = host.address || {};
+  const rounds = T.numberOfRounds || 4, period = (main.status || {}).period || 0;
+  const code = href => (String(href || '').match(/\/([\w-]+)\.png/) || [])[1] || '';
+  const flag = a => [code((a.flag || {}).href), (a.flag || {}).alt || ''];
+  const who = p => p.athlete ? [p.athlete] : (p.roster || []).map(r => r && r.athlete).filter(Boolean);
+  // two playing together: surnames, with initials if they share one (the Fitzpatricks)
+  const pair = as => { const last = as.map(a => a.lastName || a.displayName); return as.map((a, i) => new Set(last).size < last.length ? a.shortName || last[i] : last[i]).join(' / '); };
+  const g = {
+    id: String(ev.id), name: golfName(ev.name), tour: (ev.league || {}).slug || '', major: !!T.major,
+    state: type.state || 'pre', word: type.detail || type.description || '', off: /cancel|postpon/i.test(type.name || ''),
+    rounds, round: Math.min(period, rounds), points: /stableford/i.test(system),
+    start: Date.parse(ev.date), end: Date.parse(ev.endDate || ev.date),
+    place: [host.name, addr.city, addr.country === 'USA' ? addr.state : addr.country].filter(Boolean).join(', '),
+    par: host.shotsToPar || 0, purse: ev.purse || 0,
+    holder: ((ev.defendingChampion || {}).athlete || {}).displayName || (ev.defendingChampion || {}).displayName || '',
+    cut: T.cutRound && T.cutCount ? [T.cutScore, T.cutCount, T.cutRound] : null,
+    link: ((ev.links || []).find(l => (l.rel || []).includes('desktop')) || {}).href || ''
+  };
+  if (lists.length > 1 || /^match/i.test(system)) return Object.assign(g, golfMatches(lists, who, flag, code, pair));
+  g.ps = (main.competitors || []).filter(p => p && (p.athlete || p.team)).sort((a, b) => (a.sortOrder || 999) - (b.sortOrder || 999)).map(p => {
+    const s = p.status || {}, t = s.type || {}, as = who(p), lines = [];
+    // (play-off holes come as a round 5, or 402: left out, the note under the board says who won it)
+    (p.linescores || []).forEach(l => { if (l && !l.isPlayoff && l.period >= 1 && l.period <= rounds) lines[l.period - 1] = l; });
+    const has = l => l && l.displayValue && l.displayValue !== '-' && (g.points || +l.value > 0);
+    const out = (String(s.displayValue || '').match(/^(CUT|WD|DQ|MDF|DNS)$/i) || [])[1] || (/CUT/.test(t.name || '') ? 'CUT' : '');
+    const mine = Math.min(s.period || g.round || 1, rounds), thru = s.playoff ? 18 : +s.thru || 0;
+    const cur = lines[mine - 1], pos = (s.position || {}).displayName || '', tee = Date.parse((cur || {}).teeTime || s.teeTime) || 0;
+    // (a tee time still to come and no score for the round: he hasn't started, whatever the rest says)
+    const ahead = g.state !== 'post' && tee > Date.now() && !has(cur);
+    const done = !ahead && (thru >= 18 || t.state === 'post' || g.state === 'post');
+    const x = {
+      id: String(p.id), n: as.length > 1 ? pair(as) : as.length ? as[0].displayName || as[0].shortName || '?' : (p.team || {}).displayName || '?',
+      f: as.map(flag), pos: pos === '-' ? '' : pos, tot: /^(WD|DQ|DNS)$/i.test(out) ? '' : String((p.score || {}).displayValue || '').replace(/^-$/, ''),
+      // a round counts once it's played out (someone who walks off after nine holes has 38 in it)
+      r: Array.from({ length: rounds }, (_, i) => {
+        const l = lines[i];
+        if (!has(l) || !(g.points || l.value >= 50) || (g.state !== 'post' && (i + 1 > mine || (i + 1 === mine && !done)))) return null;
+        return [Math.round(l.value), l.displayValue];
+      }),
+      day: has(cur) ? cur.displayValue : '', thru, tee
+    };
+    if (as.length > 1) x.full = as.map(a => a.displayName).join(' and ');
+    if (s.startHole === 10) x.ten = 1;
+    if (out) x.out = out.toUpperCase();
+    if (done) x.done = 1;
+    else if (!out && !ahead && (t.state === 'in' || thru > 0)) x.on = 1;
+    if (s.playoff) x.po = 1;
+    if (p.movement) x.mv = -p.movement;
+    if (p.earnings > 0) x.won = p.earnings;
+    if (p.amateur || (as.length === 1 && as[0].amateur)) x.am = 1;
+    if (x.f.some(f => golfOurs.test(f[1]))) x.ours = 1;
+    return x;
+  });
+  return g;
+}
+// match play: the two teams with their points, and the matches session by session
+const golfSides = { EUR: 'Europe', INTL: 'International', 'CONT EUR': 'Continental Europe', 'GB&I': 'GB & Ireland', GBI: 'GB & Ireland' };
+function golfMatches(lists, who, flag, code, pair) {
+  const all = lists.map(l => l.filter(m => m && (m.competitors || []).length));
+  // the total is the one with two teams and nobody named
+  const isTotal = m => m && m.competitors.length === 2 && m.competitors.every(p => p.team && !who(p).length);
+  const total = (all.find(l => l.length === 1 && isTotal(l[0]) && /\d/.test((l[0].competitors[0].score || {}).displayValue || '')) || [])[0];
+  const team = p => { const t = p.team || {}; return golfSides[t.abbreviation] || golfSides[t.displayName] || t.displayName || t.abbreviation || ''; };
+  // Europe (or Britain and Ireland) on the left, else the home side
+  const teams = !total ? [] : total.competitors.map(p => ({ k: String((p.team || {}).id || ''), name: team(p),
+    f: code((((p.team || {}).logos || [])[0] || {}).href), pts: (p.score || {}).displayValue || '0', win: !!(p.score || {}).winner,
+    first: /^(EUR|GB&?I)$/.test((p.team || {}).abbreviation || '') ? 2 : p.homeAway === 'home' ? 1 : 0 })).sort((a, b) => b.first - a.first);
+  const sessions = all.filter(l => l.length && l[0] !== total).map(l => ({
+    name: l[0].description || 'Matches', start: Math.min(...l.map(m => Date.parse(m.date) || Infinity)),
+    ms: l.map(m => {
+      const type = (m.status || {}).type || {};
+      // the holes: 1 for the side that won it (a match that's on is scored from these: how ESPN words one isn't known, and they give the
+      // right result for all 407 finished matches looked at)
+      const holes = p => (((p.linescores || [])[0] || {}).linescores || []).filter(h => h && h.value != null);
+      const sides = m.competitors.slice(0, 2).map(p => {
+        const as = who(p);
+        return { k: String((p.team || {}).id || ''), t: team(p), f: as.map(flag), win: !!(p.score || {}).winner, half: !!(p.score || {}).draw,
+          w: holes(p).filter(h => +h.value === 1).length, res: String((p.score || {}).displayValue || '').replace(/^-$/, ''),
+          n: as.length > 1 ? pair(as) : as.length ? as[0].displayName || '?' : team(p) };
+      });
+      if (teams.length && sides[1] && sides[1].k === teams[0].k) sides.reverse();
+      const n = Math.max(...m.competitors.map(p => holes(p).length)), x = { id: String(m.id), state: type.state || 'pre', sides,
+        thru: Math.max(n, ...m.competitors.map(p => +(p.status || {}).thru || 0)),
+        tee: Math.max(0, ...m.competitors.map(p => Date.parse((p.status || {}).teeTime) || 0)) || Date.parse(m.date) || 0 };
+      // how many holes the first side is up (or down) in one that's on
+      if (x.state === 'in' && n && sides[1]) x.up = sides[0].w - sides[1].w;
+      return x;
+    })
+  })).filter(s => s.ms.some(m => m.sides.length === 2));
+  return { cup: true, teams, sessions };
+}
+
+// how long a leaderboard stays good: two minutes while someone's playing or about to, a quarter of an hour otherwise, six hours once it's well over
+function golfOn(g) {
+  return !!g && (g.cup ? g.sessions.some(s => s.ms.some(m => m.state === 'in')) : g.state === 'in' && g.ps.some(p => p.on));
+}
+function golfWait(g) {
+  if (g.state === 'post') return Date.now() - g.end > 2 * 864e5 ? 6 * 36e5 : 15 * 6e4;
+  const now = Date.now(), near = ms => ms > now - 20 * 6e4 && ms < now + 15 * 6e4;
+  return golfOn(g) || (g.cup ? g.sessions.some(s => s.ms.some(m => m.state === 'pre' && near(m.tee))) : g.ps.some(p => !p.done && !p.out && near(p.tee))) ? 2 * 6e4 : 15 * 6e4;
+}
+// the newest three boards are kept for the next page of the thread
+function golfKept(id, b) {
+  let all = {};
+  try { all = JSON.parse(sessionStorage.getItem('kdsGolfBoards') || '{}'); } catch (e) { /* asked for again */ }
+  if (!b) return all[id];
+  all[id] = { at: b.at, ev: b.ev };
+  Object.keys(all).sort((x, y) => all[y].at - all[x].at).slice(3).forEach(k => delete all[k]);
+  try { sessionStorage.setItem('kdsGolfBoards', JSON.stringify(all)); } catch (e) { /* full: not kept */ }
+}
+async function golfLoad(feed, again) {
+  const st = sportState.golf, id = st.id, b = st.boards[id] = st.boards[id] || golfKept(id) || {};
+  // (folded, or on the Season tab: nothing's asked for till it's looked at)
+  if (sportTab('golf') !== 'season' && !sportFold('golf') && !b.busy && (again || !b.ev || Date.now() - b.at > golfWait(b.ev))) {
+    b.busy = true;
+    try {
+      const r = await fetch(golfUrl + 'site/v2/sports/golf/leaderboard?event=' + id, { cache: 'no-store' });
+      if (!r.ok) throw new Error('ESPN ' + r.status);
+      const ev = ((await r.json()).events || [])[0];
+      if (!ev) throw new Error('ESPN');
+      b.ev = golfParse(ev);
+      b.at = Date.now();
+      b.error = false;
+      golfKept(id, b);
+    } catch (e) { b.error = true; }
+    b.busy = false;
+  }
+  if (st.id !== id) return;   // (another one's been picked meanwhile)
+  sportDraw(feed);
+  clearTimeout(sportTimer);
+  sportTimer = setTimeout(function next() {
+    if (document.hidden) { sportTimer = setTimeout(next, 5000); return; }
+    golfPanel();
+  }, b.ev ? golfWait(b.ev) + 1000 : 5 * 6e4);
+}
+// pick: nothing = as it is, null = back to this week, { id } = that tournament
+async function golfPanel(pick) {
+  const feed = sportFeeds.find(f => f.mode === 'golf');
+  if (!sportState.golf) {
+    sportState.golf = { boards: {}, won: {}, asked: {} };
+    try { Object.assign(sportState.golf, JSON.parse(sessionStorage.getItem('kdsGolfWon') || '{}')); } catch (e) { /* asked for again */ }
+  }
+  const st = sportState.golf;
+  if (!st.list) {
+    if (st.busy) return;
+    st.busy = true;
+    try { st.list = await golfCalendar(); } catch (e) { /* nothing to go by: no panel yet, and another try in five minutes */ }
+    st.busy = false;
+    if (!st.list) {
+      clearTimeout(sportTimer);
+      sportTimer = setTimeout(golfPanel, 5 * 6e4);
+      return;
+    }
+  }
+  if (pick) {
+    const e = st.list.find(x => x.id === pick.id);
+    if (!e) return;
+    st.wk = golfWeek(e.start);
+    st.id = e.id;
+    st.moved = st.wk !== golfNow(st.list);
+  } else if (pick === null || !st.id || (!st.moved && st.wk !== golfNow(st.list))) {
+    // the one picked last if it's this week's, else the same tour's (but the Masters or the Ryder Cup comes first whatever that was)
+    const evs = golfIn(st.list, st.wk = golfNow(st.list)), last = load('kdsGolfPick', {});
+    st.id = (evs.find(e => last.wk === st.wk && e.id === last.id) || (!golfFirst(evs[0]) && evs.find(e => e.tour === last.tour)) || evs[0]).id;
+    st.moved = false;
+  }
+  if (pick !== undefined) st.all = false;
+  // (a tap shows at once; the first time the panel waits for its leaderboard, so the page moves once)
+  if (document.querySelector('kds-sport')) sportDraw(feed);
+  await golfLoad(feed);
+}
+// Season: who won, a month at a time, from the small feed (an array: winner, score, flag, after a play-off)
+async function golfWinners(feed, wanted) {
+  const st = sportState.golf, now = Date.now(), asked = st.asked;
+  const ask = [...new Set(wanted.filter(e => e.end + 6 * 36e5 < now && !st.won[e.id]).map(e => e.tour + ' ' + golfMonth(e.start)))]
+    .filter(k => now - (asked[k] || 0) > 10 * 6e4).slice(-8);
+  if (!ask.length) return;
+  await Promise.all(ask.map(async k => {
+    const [tour, ym] = k.split(' ');
+    asked[k] = now;
+    try {
+      const r = await fetch(golfUrl + 'v2/scoreboard/header?sport=golf&league=' + tour + '&dates=' + ym, { cache: 'no-store' });
+      if (!r.ok) return;
+      const seen = new Set();
+      [].concat(...((await r.json()).sports || []).map(s => [].concat(...(s.leagues || []).map(l => l.events || [])))).forEach(e => {
+        // (the Ryder Cup comes as one entry with the total, then one for every match)
+        if (!e || seen.has(e.id) || e.status !== 'post' || /^match$/i.test(e.scoringSystem || '')) return;
+        seen.add(e.id);
+        const ps = e.competitors || [], code = p => (String(p.logo || '').match(/\/([\w-]+)\.png/) || [])[1] || '';
+        if (/cancel/i.test(e.summary || '')) st.won[e.id] = ['', 'Cancelled'];
+        else if (/^cup$/i.test(e.scoringSystem || '')) {
+          const w = ps.find(p => p.winner) || ps[0], l = ps.find(p => p !== w);
+          if (w && l) st.won[e.id] = [golfSides[w.displayName] || w.displayName, golfHalf(w.score) + '–' + golfHalf(l.score), code(w)];
+        } else if (ps[0]) st.won[e.id] = [String(ps[0].displayName || '').replace(/\s*\/\s*/g, ' / '), ps[0].score, /\//.test(ps[0].displayName) ? '' : code(ps[0]),
+          (e.fullStatus || {}).hadPlayoff ? 1 : 0];
+      });
+    } catch (e) { /* asked for again in ten minutes */ }
+  }));
+  try { sessionStorage.setItem('kdsGolfWon', JSON.stringify({ won: st.won, asked })); } catch (e) { /* full: not kept */ }
+  if (sportTab('golf') === 'season') sportDraw(feed);
+}
+const golfMonth = ms => new Date(ms).toISOString().slice(0, 7).replace('-', '');
+const golfHalf = s => String(s == null ? '' : s).replace(/^0?\.5$/, '½').replace(/\.5$/, '½').replace(/\.0$/, '');
+// "16–19 Jul", "30 Jul – 2 Aug" (ESPN's dates are midnight in New York, so the date in UTC is the right one)
+function golfDates(a, b) {
+  const f = (ms, o) => new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: 'UTC' }, o)).format(ms);
+  const D = { day: 'numeric' }, DM = { day: 'numeric', month: 'short' };
+  if (!b || f(a, DM) === f(b, DM)) return f(a, DM);
+  return golfMonth(a) === golfMonth(b) ? f(a, D) + '–' + f(b, DM) : f(a, DM) + ' – ' + f(b, DM);
+}
+
+// the panel's inside (sportDraw does the head, the tabs and the colours; h: its helpers)
+function golfView(st, tab, h) {
+  const { esc, chips } = h, now = Date.now();
+  const flag = f => h.flagImg({ flag: f && f[0] ? 'https://a.espncdn.com/i/teamlogos/countries/500/' + f[0] + '.png' : '', country: f && f[1] });
+  const minus = s => String(s).replace(/^-(?=\d)/, '−'), under = s => /^-\d/.test(s) ? ' un' : '';
+  const clock = ms => sportTime(ms, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const dayOf = ms => sportTime(ms, { weekday: 'long' });
+  if (tab === 'season') return golfSeason(st, { esc, chips, flag, minus });
+  const evs = golfIn(st.list, st.wk), e = evs.find(x => x.id === st.id) || evs[0], b = st.boards[e.id] || {}, g = b.ev;
+  const major = g ? g.major || golfMajor(e) : golfMajor(e);
+  const top = evs.length > 1 ? chips(evs.map(x => [x.id, x.name]), 'gev', e.id) : '';
+  const lines = [];
+  // (a major belongs to no tour, whatever list ESPN keeps it in)
+  lines.push([major || golfTeams(e) ? '' : golfTours[e.tour], g && g.place].filter(Boolean).join(' · '));
+  if (g) {
+    const money = g.purse ? 'prize fund $' + (g.purse >= 1e6 ? +(g.purse / 1e6).toFixed(2) + 'm' : g.purse.toLocaleString('en-GB')) : '';
+    const word = g.word.replace(/^round \d+\s*[-–]?\s*/i, '').replace(/^in progress$/i, '').toLowerCase();
+    // (between rounds: when the next one begins)
+    const off = g.cup || golfOn(g) ? [] : g.ps.filter(p => !p.out && !p.done && p.tee > now).map(p => p.tee);
+    const from = off.length && g.state === 'in' ? Math.min(...off) : 0;
+    lines.push([
+      g.off ? 'Cancelled' : g.state === 'post' ? 'Final' : g.state === 'in' ? g.cup ? '' : 'Round ' + (g.round || 1) + ' of ' + g.rounds + (word && !/^\d/.test(word) ? ', ' + word : '')
+        : 'Starts ' + new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(e.start),
+      from ? 'starts ' + (sportYmd(from) === sportYmd(now) ? '' : dayOf(from) + ' ') + clock(from) : '', g.cup || !g.par ? '' : 'par ' + g.par, money
+    ].filter(Boolean).join(' · '));
+    if (g.state === 'pre' && g.holder) lines.push('Holder: ' + g.holder);
+  }
+  const head = top + `<div class="gp"><b>${esc(e.name)}</b>${major ? ' <span class="big">Major</span>' : ''}${lines.filter(Boolean).map(l => `<div class="where">${esc(l)}</div>`).join('')}</div>`;
+  const foot = [];
+  let body = '';
+  if (!g) body = b.error ? '<div class="none">The leaderboard couldn’t be loaded. <button class="retry">Try again</button></div>' : '<div class="none">Loading the leaderboard…</div>';
+  else if (g.off) body = '';
+  else if (g.cup) body = golfCup(g, { esc, flag, clock, dayOf });
+  else if (!g.ps.length) body = `<div class="none">${g.state === 'pre' ? 'The players aren’t known yet.' : 'ESPN has no leaderboard for this one.'}</div>`;
+  else if (g.state === 'pre') {
+    // tee times, three by three: the ones with a Scottish or Irish player in them, or everyone's
+    const groups = [];
+    g.ps.filter(p => p.tee && !p.out).sort((x, y) => x.tee - y.tee || (x.ten || 0) - (y.ten || 0)).forEach(p => {
+      const last = groups[groups.length - 1];
+      // (two groups start together, one from each side of the course: they're told apart by the tee)
+      const same = groups.slice(-2).find(x => x.tee === p.tee && x.ten === !!p.ten);
+      if (same) same.ps.push(p); else groups.push({ tee: p.tee, ten: !!p.ten, ps: [p] });
+    });
+    const ours = groups.filter(x => x.ps.some(p => p.ours)), list = st.all || !ours.length ? groups : ours;
+    if (!groups.length) body = `<div class="none">${g.ps.length} ${/ \/ /.test(g.ps[0].n) ? 'pairs' : 'players'}. The tee times aren’t out yet.</div>` +
+      (g.ps.some(p => p.ours) ? `<div class="gone">Scots and Irish: ${esc(g.ps.filter(p => p.ours).map(p => p.n).join(', '))}</div>` : '');
+    else body = `<div class="dy"><span>${list === groups ? 'Tee times' : 'Scots and Irish'}, ${esc(dayOf(groups[0].tee))}</span><span class="cnt">${list === groups ? groups.length + ' groups' : 'tee times'}</span></div>` +
+      list.map(x => `<div class="g tee"><div class="line"><div class="ko"><span class="t">${esc(clock(x.tee))}</span>${x.ten ? '<span class="in">10th tee</span>' : ''}</div>
+        <div class="who">${x.ps.map(p => `<span class="${p.ours ? 'our' : ''}">${flag(p.f[0])}${esc(p.n)}</span>`).join('')}</div></div></div>`).join('') +
+      (ours.length && ours.length < groups.length ? `<button class="all" data-gall>${st.all ? 'Just the Scots and Irish ▴' : 'All the tee times ▾'}</button>` : '');
+  } else {
+    const live = g.state === 'in', pairs = / \/ /.test(g.ps[0].n);
+    const place = p => +String(p.pos).replace(/^T/, '') || 0;
+    const first = g.ps.filter(p => !p.out && place(p) && place(p) <= 10).slice(0, 15);
+    if (!first.length) first.push(...g.ps.slice(0, 10));
+    const ours = g.ps.filter(p => p.ours && !first.includes(p)), some = ours.slice(0, 10);
+    const cols = live ? [['t', 'Total'], ['d', 'Today'], ['h', 'Thru']] : [['t', 'Total']].concat(Array.from({ length: g.rounds }, (_, i) => ['r', 'R' + (i + 1)]));
+    // holes played today: F once he's in, * if he started at the 10th, or when he tees off
+    const thru = p => p.out ? (p.pos ? p.out : '') : p.po ? 'Play-off' : p.done ? 'F' + (p.ten ? '*' : '') : p.on ? (p.thru || 0) + (p.ten ? '*' : '') : p.tee ? clock(p.tee) : '';
+    const full = p => {
+      const played = p.r.filter(Boolean), bits = played.length ? p.r.map((r, i) => r ? `<span><b>Round ${i + 1}</b> ${esc(r[0])}${g.points ? ' points' : ' (' + esc(minus(r[1])) + ')'}</span>` : '') : [];
+      if (!live && played.length > 1 && !g.points && !p.out) bits.push(`<span>${played.reduce((n, r) => n + r[0], 0)} shots</span>`);
+      if (live && p.tee && !p.out) bits.push(`<span>${p.on || p.done ? 'Teed off' : 'Tees off'} ${sportYmd(p.tee) !== sportYmd(now) ? esc(dayOf(p.tee)) + ' ' : ''}${esc(clock(p.tee))}${p.ten ? ' from the 10th' : ''}</span>`);
+      if (p.mv && !p.out) bits.push(`<span>${p.mv > 0 ? '▲' : '▼'} ${Math.abs(p.mv)} ${Math.abs(p.mv) === 1 ? 'place' : 'places'} ${live ? 'today' : 'in the last round'}</span>`);
+      if (p.won) bits.push(`<span>won $${Math.round(p.won).toLocaleString('en-GB')}</span>`);
+      return [p.full ? `<span>${esc(p.full)}</span>` : '', p.f.map(f => f[1]).filter((c, i, l) => c && l.indexOf(c) === i).map(c => `<span>${esc(c)}</span>`).join(''), ...bits].join(' ');
+    };
+    const row = p => {
+      const key = 'golf' + p.id, open = sportOpen.has(key), was = p.out && !p.pos;
+      return `<tr class="tap${p.ours ? ' our' : ''}${was ? ' out' : ''}" data-open="${esc(key)}"><td class="sd">${esc(p.pos || p.out || '–')}</td>
+        <td><span class="tn">${p.f.map(flag).join('')}<span class="nm">${esc(p.n)}${p.am ? ' (a)' : ''}</span></span></td><td class="t${under(p.tot)}">${esc(minus(p.tot))}</td>` +
+        (live ? `<td class="d${under(p.day)}">${p.out || (!p.on && !p.done) ? '' : esc(minus(p.day))}</td><td class="h">${esc(thru(p))}</td>`
+          : p.r.map(r => `<td class="r">${r ? esc(r[0]) : '–'}</td>`).join('')) + '</tr>' +
+        (open ? `<tr class="rr"><td></td><td colspan="${cols.length + 1}">${full(p)}</td></tr>` : '');
+    };
+    const bar = words => `<tr class="hh"><td colspan="${cols.length + 2}">${words}</td></tr>`;
+    const gone = g.ps.findIndex(p => p.out && !p.pos), shown = st.all ? g.ps : first.concat(some);
+    const rows = st.all ? g.ps.map((p, i) => (i === gone ? bar(g.ps.some(x => x.out === 'CUT') ? 'Missed the cut' : 'Out') : '') + row(p)).join('')
+      : first.map(row).join('') + (some.length ? bar('Scots and Irish') + some.map(row).join('') : '');
+    body = `<table class="st gf${pairs ? ' pr' : ''}"><tr class="th"><td></td><td></td>${cols.map(([c, w]) => `<td class="${c}">${w}</td>`).join('')}</tr>${rows}</table>` +
+      (g.ps.length > first.length + some.length || st.all ? `<button class="all" data-gall>${st.all ? 'Just the top ten ▴' : `All ${g.ps.length} ${pairs ? 'pairs' : 'players'} ▾`}</button>` : '');
+    const po = g.ps.filter(p => p.po), won = po.find(p => p.pos === '1');
+    if (po.length > 1) foot.push(g.state === 'post' && won ? won.n + ' won a play-off with ' + po.filter(p => p !== won).map(p => p.n).join(' and ') : 'Play-off: ' + po.map(p => p.n).join(' v '));
+    if (g.cut && g.ps.some(p => p.out === 'CUT')) foot.push('The cut was ' + minus(g.cut[0] > 0 ? '+' + g.cut[0] : g.cut[0] || 'level par') + ', ' + g.cut[1] + ' got through');
+    if (live && shown.some(p => p.ten && (p.on || p.done))) foot.push('* started at the 10th');
+    if (shown.some(p => p.am)) foot.push('(a) amateur');
+  }
+  // once the week's over: what's next
+  const next = g && g.state === 'post' && !st.moved && st.list.filter(x => x.start > now).slice(0, 1).map(x => golfIn(st.list, golfWeek(x.start))[0])[0];
+  return head + body + foot.map(l => `<div class="legend">${esc(l)}</div>`).join('') +
+    (next ? `<button class="all" data-ggo="${esc(next.id)}">Next: ${esc(next.name)}, ${esc(golfDates(next.start, next.end))} ›</button>` : '');
+}
+// the Ryder Cup and the like: the score, then each session with its matches (the one that's on is open)
+function golfCup(g, h) {
+  const { esc, flag, clock, dayOf } = h, [a, b] = g.teams;
+  const score = a && b ? `<div class="cup"><span class="sd1${a.win ? ' won' : ''}">${a.f ? flag([a.f, a.name]) : ''}${esc(a.name)}</span><span class="pts">${esc(golfHalf(a.pts))} – ${esc(golfHalf(b.pts))}</span>
+    <span class="sd1 r${b.win ? ' won' : ''}">${b.f ? flag([b.f, b.name]) : ''}${esc(b.name)}</span></div>` : '';
+  const begun = g.sessions.filter(s => s.ms.some(m => m.state !== 'pre'));
+  const now = g.state === 'post' ? null : begun.find(s => s.ms.some(m => m.state === 'in')) || g.sessions.find(s => s.ms.some(m => m.state !== 'post'));
+  if (!g.sessions.length) return score + '<div class="none">The matches aren’t known yet.</div>';
+  // with the matches that are on counted as they stand
+  const live = [].concat(...g.sessions.map(s => s.ms)).filter(m => m.up !== undefined), sum = n => parseFloat(g.teams[n].pts) +
+    live.reduce((t, m) => t + (!m.up ? .5 : (m.up > 0) === !n ? 1 : 0), 0);
+  const stands = a && b && live.length ? `<div class="gone">As it stands: ${esc(golfHalf(sum(0)))} – ${esc(golfHalf(sum(1)))}</div>` : '';
+  return score + stands + g.sessions.map((s, i) => {
+    const key = 'golf' + g.id + 's' + i, open = sportDays.has(key) ? !sportDays.get(key) : s === now, pts = [0, 1].map(n => s.ms.reduce((t, m) => t + (!m.sides[n] ? 0 : m.sides[n].half ? .5 : m.sides[n].win ? 1 : 0), 0));
+    const over = s.ms.some(m => m.state === 'post');
+    return `<button class="dy" data-gfold="${esc(key)}" data-open="${open ? 1 : ''}"><span>${esc(s.name)}</span><span class="cnt">${a && over ? golfHalf(pts[0]) + ' – ' + golfHalf(pts[1]) : s.ms.length + (s.ms.length === 1 ? ' match' : ' matches')} ${open ? '▾' : '▸'}</span></button>` +
+      (!open ? '' : s.ms.filter(m => m.sides.length === 2).map(m => {
+        const half = m.state === 'post' && m.sides[0].half, on = m.state === 'in';
+        const words = (x, i) => half ? '½' : on && m.up !== undefined ? (m.up ? (m.up > 0) === !i ? Math.abs(m.up) + ' Up' : '' : i ? '' : 'level')
+          : on || x.win ? x.res : '';
+        const ko = m.state === 'in' ? `<span class="pill">${m.thru ? 'Thru ' + m.thru : 'On'}</span>` : m.state === 'post' ? '<span class="fin">Final</span>'
+          : `<span class="t">${m.tee ? esc(clock(m.tee)) : 'TBC'}</span><span class="in">${m.tee ? esc(dayOf(m.tee)) : ''}</span>`;
+        // (the team's flag, or the players' own where ESPN has none for the team)
+        const fl = x => { const t = g.teams.find(t => t.k === x.k); return t && t.f ? flag([t.f, t.name]) : x.f.map(flag).join(''); };
+        return `<div class="g"><div class="line"><div class="ko">${ko}</div><div class="teams">${m.sides.map((x, i) =>
+          `<div class="tm${m.state !== 'post' || half ? '' : x.win ? ' won' : ' lost'}"><span class="nm">${fl(x)}${esc(x.n)}</span>
+          <span class="res">${esc(words(x, i))}</span></div>`).join('')}</div></div></div>`;
+      }).join(''));
+  }).join('');
+}
+// Season: every tour's tournaments by month, with the winners (loaded for the months that are open)
+function golfSeason(st, h) {
+  const { esc, chips, flag, minus } = h, now = Date.now(), flt = st.flt || 'all';
+  const list = st.list.filter(e => flt === 'all' || (flt === 'big' ? golfMajor(e) || golfTeams(e) : e.tour === flt));
+  const months = [], here = golfMonth(now), from = golfMonth(now - 62 * 864e5);
+  list.forEach(e => {
+    const ym = golfMonth(e.start);
+    let m = months[months.length - 1];
+    if (!m || m.ym !== ym) months.push(m = { ym, evs: [] });
+    m.evs.push(e);
+  });
+  const early = months.filter(m => m.ym < from), shown = st.early ? months : months.filter(m => m.ym >= from);
+  // this month is open (or the next one with golf in it), and all of them for the majors, as there are so few
+  const first = (shown.find(m => m.ym >= here) || {}).ym;
+  const days = e => [e.start, e.end].map(ms => new Date(ms).getUTCDate()).filter((n, i, l) => !i || n !== l[0]).join('–');
+  st.seen = [];
+  return chips([['all', 'All'], ['big', 'Majors and cups'], ...Object.entries(golfTours)], 'gflt', flt) +
+    (early.length && !st.early ? '<button class="all" data-gearly>Earlier ▴</button>' : '') + shown.map(m => {
+    const key = 'golfm' + m.ym, open = sportDays.has(key) ? !sportDays.get(key) : flt === 'big' || m.ym === first;
+    if (open) st.seen.push(...m.evs);
+    return `<button class="dy" data-gfold="${key}" data-open="${open ? 1 : ''}"><span>${esc(new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(m.evs[0].start))}</span>
+      <span class="cnt">${open ? '▾' : m.evs.length + ' ▸'}</span></button>` + (!open ? '' : m.evs.map(e => {
+      const w = st.won[e.id], on = e.start - 12 * 36e5 < now && now < e.end + 20 * 36e5 && !(w && w[1] === 'Cancelled');
+      return `<button class="gs" data-ggo="${esc(e.id)}"><span class="dt">${esc(days(e))}<small>${golfFirst(e) ? '' : esc(golfTours[e.tour].replace(/ (Tour|Golf)$/, ''))}</small></span>
+        <span class="nm">${esc(e.name)}${golfMajor(e) ? ' <span class="big">Major</span>' : ''}</span>
+        <span class="wn">${on && !w ? '<span class="pill">On now</span>' : w ? (w[2] ? flag([w[2], '']) : '') + esc(w[0]) + ' ' + `<b>${esc(minus(w[1]))}</b>` : ''}</span></button>`;
+    }).join(''));
+  }).join('') || '<div class="none">Nothing found.</div>';
+}
+// what can be tapped in all that (after sportDraw's own, so golf's chips go its way)
+function golfWire(root, feed) {
+  const st = sportState.golf, on = (s, f) => root.querySelectorAll(s).forEach(b => { b.onclick = () => f(b); });
+  on('[data-gev]', b => {
+    const e = st.list.find(x => x.id === b.dataset.gev);
+    save('kdsGolfPick', { tour: e.tour, wk: golfWeek(e.start), id: e.id });
+    sportOpen.clear();
+    golfPanel({ id: e.id });
+  });
+  on('[data-ggo]', b => { sportTab('golf', 'games'); sportOpen.clear(); golfPanel({ id: b.dataset.ggo }); });
+  on('[data-gall]', b => {
+    const at = b.getBoundingClientRect().top;
+    st.all = !st.all;
+    sportDraw(feed);
+    // closing a list of 150 names from its foot: the button stays under the finger, not the thread a long way down
+    const now = !st.all && root.querySelector('[data-gall]');
+    if (now) scrollBy(0, now.getBoundingClientRect().top - at);
+  });
+  on('[data-gearly]', () => { st.early = true; sportDraw(feed); });
+  on('[data-gflt]', b => { st.flt = b.dataset.gflt; sportDraw(feed); });
+  on('[data-gfold]', b => { sportDays.set(b.dataset.gfold, !!b.dataset.open); sportDraw(feed); });
+  on('.retry', () => golfLoad(feed, true));
+  if (sportTab('golf') === 'season') golfWinners(feed, st.seen || []);
+}
 
 // ---------- No big gaps between posts ----------
 function tightenPosts() {
@@ -16975,7 +17552,7 @@ function openSettings() {
       ${settingsThemeCss}
     </style>
     <div class="back"><div class="panel">
-      <div class="head"><b>Settings</b><span>Version 3.36</span></div>
+      <div class="head"><b>Settings</b><span>Version 3.39</span></div>
       <div class="sfind"><input type="text" id="sfind" placeholder="Search settings" autocomplete="off" enterkeyhint="search"><div id="sfindNote" class="note"></div></div>
       <details open><summary>Words</summary>
         <label>Word filter (one per line: word = new word)</label>
@@ -17002,7 +17579,7 @@ function openSettings() {
         <label class="check"><input type="checkbox" id="crests"> Club crests beside the teams in fixture lists</label>
         <label>Kick-off times in <select id="koZone"></select></label>
         <label class="check"><input type="checkbox" id="koHideUk"> Hide the UK time when showing another time zone</label>
-        <label class="check"><input type="checkbox" id="sportPanels"> Games panel in the NFL, NBA, NHL, F1 and tennis threads in Sport (games, live scores, standings)</label>
+        <label class="check"><input type="checkbox" id="sportPanels"> Games panel in the NFL, NBA, NHL, F1, tennis and golf threads in Sport (games, live scores, standings)</label>
         <button id="testPicks">Test picks reminder</button>
         <label class="check"><input type="checkbox" id="topicScores"> Scores beside Celtic match threads in topic lists (live and full time)</label>
         <label class="check"><input type="checkbox" id="goalCeltic"> Goal alerts for Celtic games (goals for and against, full time)</label>
@@ -17019,7 +17596,7 @@ function openSettings() {
         <label class="check"><input type="checkbox" id="quoteBit"> Select words in a post to quote just them in Fast Reply</label>
         <label class="check"><input type="checkbox" id="multiQuote"> Quote several posts at once: a + button beside Quote, then "Put in reply"</label>
         <label class="check"><input type="checkbox" id="playerThreads"> Player threads: his picture and this season's numbers under the title</label>
-        <label class="check"><input type="checkbox" id="womenPanel"> Women's team thread: their fixtures, results and league table under the title</label>
+        <label class="check"><input type="checkbox" id="womenPanel"> Women's and B team threads: their fixtures, results and league table under the title</label>
         <label class="check"><input type="checkbox" id="motm"> Man of the match: pick my three in MOTM threads (and after full time), with this game's vote count</label>
         <label class="check"><input type="checkbox" id="fabScore"> Countdown to Celtic's next game, then the live score, beside the ☰ button</label>
         <label class="check"><input type="checkbox" id="viewer"> Tap a picture in a post to see it full screen (pinch to zoom, swipe for the next)</label>
@@ -17085,6 +17662,8 @@ function openSettings() {
         <button id="testDate">Test 25 May picture</button>
       </details>
       <details><summary>Taskbar</summary>
+        <label class="check"><input type="checkbox" id="menuSlide"> The ☰ menu button slides away as I scroll down (scroll up a little and it's back)</label>
+        <label class="check"><input type="checkbox" id="menuLeft"> The ☰ menu button at the bottom left, for left-handers</label>
         <label>Buttons to show</label>
         <div id="shown"></div>
         <label>Add a shortcut</label>
@@ -17177,7 +17756,7 @@ function openSettings() {
   })();
   const fields = ['swaps', 'highlights', 'board', 'banner', 'bannerShow', 'night', 'nightFrom', 'nightTo', 'koZone', 'dimLevel', 'nightWarmLevel', 'quoteLines'];
   const ticks = ['noSigs', 'noAvatars', 'tapMedia',
-    'noTapatalk', 'hideMarkRead', 'hideMarkForums', 'hideTopBar', 'oldReactions', 'markMine', 'quoteAlert', 'lastRead', 'collapseLong', 'foldQuotes', 'fixtures', 'crests', 'koHideUk', 'sportPanels', 'goalCeltic', 'goalPicks', 'goalBuzz', 'goalLineups', 'topicScores', 'rangersWatch', 'drafts', 'mentions', 'goalMarkers', 'quoteBit', 'multiQuote', 'predict', 'motm', 'playerThreads', 'womenPanel', 'fabScore', 'viewer', 'playerCards', 'swipePages', 'tvChannel', 'livePosts', 'catchUp', 'dimPics', 'bookmarksNew', 'unreadJump', 'ignoreThreads', 'peek', 'playerLinks', 'forumSwitch', 'watchThreads', 'ratings', 'replyPreview', 'nightWarm', 'nightWarmOwn'];
+    'noTapatalk', 'hideMarkRead', 'hideMarkForums', 'hideTopBar', 'oldReactions', 'markMine', 'quoteAlert', 'lastRead', 'collapseLong', 'foldQuotes', 'fixtures', 'crests', 'koHideUk', 'sportPanels', 'goalCeltic', 'goalPicks', 'goalBuzz', 'goalLineups', 'topicScores', 'rangersWatch', 'drafts', 'mentions', 'goalMarkers', 'quoteBit', 'multiQuote', 'predict', 'motm', 'playerThreads', 'womenPanel', 'fabScore', 'menuSlide', 'menuLeft', 'viewer', 'playerCards', 'swipePages', 'tvChannel', 'livePosts', 'catchUp', 'dimPics', 'bookmarksNew', 'unreadJump', 'ignoreThreads', 'peek', 'playerLinks', 'forumSwitch', 'watchThreads', 'ratings', 'replyPreview', 'nightWarm', 'nightWarmOwn'];
   [['', 'Off'], ...names.filter(n => n !== 'Original').map(n => [n, n])].forEach(([value, words]) => {
     const o = document.createElement('option');
     o.value = value;
@@ -18809,13 +19388,30 @@ function openGame() {
 
 // ---------- Taskbar ----------
 const style = document.createElement('style');
-const look = 'padding:8px 10px !important;border-radius:16px !important;background:#fff !important;color:#000 !important;border:2px solid #018749 !important;font-size:13px !important;';
-
 function makeButton(label, action) {
   const b = document.createElement('button');
   b.textContent = label;
-  b.style.cssText = look;
   b.onclick = action;
+  return b;
+}
+
+// (3.38) the buttons that float over the page: ☰ ('menu') and its panel ('bar') at the right, the pills (↩ Back, ▼ new) and the picked
+// quotes at the left; the other way round for left-handers (Settings)
+function floatSide(kind) { return (kind === 'menu' || kind === 'bar') === !!cfg.menuLeft ? 'left' : 'right'; }
+function makeFloat(kind, label, action) {
+  const b = makeButton(label, action);
+  b.dataset.kdsFloat = kind;
+  b.style.cssText = `position:fixed;${floatSide(kind)}:12px;bottom:15px;z-index:999999;`;
+  // in the theme's colours (they were white with a green edge on every theme): the ☰ panel's background and writing, the theme's main
+  // colour round it. Retro: square. Classic, by night too: like its 2008 buttons, which are pictures: a black outline, three lighter
+  // lines along the top, white words with a dark outline (not through set(), which would darken it for the night)
+  const p = boardPal(), menu = kind === 'menu';
+  Object.entries({ padding: '8px 10px', 'font-size': menu ? '18px' : '14px', 'background-color': p.bg, 'background-image': 'none', color: p.strong,
+    '-webkit-text-fill-color': p.strong, border: '2px solid ' + p.acc, 'border-radius': oldLook() ? '0' : '16px', 'box-shadow': '0 2px 8px rgba(0,0,0,.35)',
+    ...(current === 'Classic' ? { 'background-color': '#629d68', 'background-image': 'linear-gradient(#9fffa9 0 1px, #8de296 1px 2px, #75ba7b 2px 3px, transparent 3px)',
+      color: '#fff', '-webkit-text-fill-color': '#fff', border: '1px solid #000', 'text-shadow': '1px 0 #172518, -1px 0 #172518, 0 1px #172518, 0 -1px #172518',
+      ...(menu ? {} : { font: 'bold 12px/18px Verdana, sans-serif' }) } : {})
+  }).forEach(([k, v]) => b.style.setProperty(k, v, 'important'));
   return b;
 }
 
@@ -18863,7 +19459,8 @@ function latestPost() {
 // in groups (Getting about / Celtic / Mine), the page shortcuts and my own links as chips, Theme · Game · Settings at the
 // bottom. Shadow DOM, so the themes' button rules don't reach it. Counts ("💬 Mentions (3)") show as a badge on the tile.
 const bar = document.createElement('div');
-bar.style.cssText = 'position:fixed;left:8px;right:8px;bottom:65px;z-index:999999;display:none;padding:0 !important;margin:0 0 0 auto !important;max-width:520px;' +
+bar.style.cssText = 'position:fixed;left:8px;right:8px;bottom:65px;z-index:999999;display:none;padding:0 !important;max-width:520px;' +
+  (cfg.menuLeft ? 'margin:0 auto 0 0 !important;' : 'margin:0 0 0 auto !important;') +
   'background:transparent !important;border:0 !important;';
 const barRoot = bar.attachShadow({ mode: 'open' });
 barRoot.innerHTML = `<style>
@@ -18996,15 +19593,13 @@ themeBtn.className = 'f';
 bar.style.maxHeight = '70vh';
 boardPaint(bar);
 
-const toggle = makeButton('☰', () => {
+const toggle = makeFloat('menu', '☰', () => {
   const open = bar.style.display === 'none';
   bar.style.display = open ? 'block' : 'none';
   toggle.textContent = open ? '✕' : '☰';
   if (fabHost) toggle.append(fabHost);
   keepOnScreen();
 });
-toggle.style.cssText = look + 'position:fixed;right:12px;bottom:15px;z-index:999999;font-size:18px !important;';
-toggle.dataset.kdsFloat = 'right';
 barRoot.querySelector('.x').onclick = () => toggle.click();   // (3.23) only there while the panel is open
 bar.dataset.kdsFloat = 'bar';
 
@@ -19013,34 +19608,72 @@ bar.dataset.kdsFloat = 'bar';
 // the screen whatever the zoom: desktop mode draws the page small and pinching blows it up, so they
 // are scaled back by the same amount and placed by the part of the page actually on screen.
 const touchScreen = matchMedia('(hover: none)').matches || navigator.maxTouchPoints > 0;
-let floatQueued = false;
-function keepOnScreen() {
+let floatQueued = false, floatSized = false;
+// how much bigger than on the phone's own screen the page is drawn (screen.width: Android gives it for the way the phone is held)
+function floatScale() {
   const vv = window.visualViewport;
-  if (!touchScreen || !vv) return;
-  // the screen's width at normal phone size (Android gives it for the way the phone is held)
-  const across = screen.width;
-  if (!across) return;
-  const k = Math.min(5, Math.max(0.2, vv.width / across));
+  return touchScreen && vv && screen.width ? Math.min(5, Math.max(0.2, vv.width / screen.width)) : 1;
+}
+// all: ☰ too while it's out of sight (not needed on every step of a scroll, only when the screen turns or zooms)
+function keepOnScreen(all = true) {
+  const vv = window.visualViewport;
+  if (!touchScreen || !vv || !screen.width) return;
+  const k = floatScale();
   const put = (el, props) => Object.entries(props).forEach(([p, v]) => el.style.setProperty(p, v, 'important'));
   document.querySelectorAll('[data-kds-float]').forEach(el => {
-    if (el.style.display === 'none' || !el.isConnected) return;
-    const kind = el.dataset.kdsFloat;
-    put(el, { right: 'auto', bottom: 'auto', transform: 'scale(' + k + ')',
-              'transform-origin': kind === 'right' ? 'right bottom' : 'left bottom' });
+    if (el.style.display === 'none' || !el.isConnected || !all && slide.away && el === toggle) return;
+    const kind = el.dataset.kdsFloat, side = floatSide(kind);
+    put(el, { right: 'auto', bottom: 'auto', transform: 'scale(' + k + ')', 'transform-origin': side + ' bottom' });
     if (kind === 'bar') put(el, { width: Math.max(100, vv.width / k - 16) + 'px', 'box-sizing': 'border-box',
                                   'max-height': Math.round(vv.height / k * 0.7) + 'px' });
-    const w = el.offsetWidth, h = el.offsetHeight;
+    const w = el.offsetWidth, h = el.offsetHeight, edge = (kind === 'bar' ? 8 : 12) * k;
     // (3.14) the picked quotes' bar goes above ↩ Back / ▼ n new while one of those is there
-    const gap = kind === 'bar' ? 65 : kind === 'quotes' && (current === 'Office' || document.querySelector('[data-kds-float=left]')) ? 62 : 15;
-    const left = kind === 'right' ? vv.offsetLeft + vv.width - 12 * k - w
-      : vv.offsetLeft + (kind === 'bar' ? 8 : 12) * k;
-    put(el, { left: left + 'px', top: (vv.offsetTop + vv.height - gap * k - h) + 'px' });
+    const gap = kind === 'bar' ? 65 : kind === 'quotes' && (current === 'Office' || document.querySelector('[data-kds-float=pill]')) ? 62 : 15;
+    put(el, { left: (side === 'left' ? vv.offsetLeft + edge : vv.offsetLeft + vv.width - edge - w) + 'px',
+              top: (vv.offsetTop + vv.height - gap * k - h) + 'px' });
   });
 }
-function queueKeepOnScreen() {
+function queueKeepOnScreen(e) {
+  if (e.type === 'resize') floatSized = true;
   if (floatQueued) return;
   floatQueued = true;
-  requestAnimationFrame(() => { floatQueued = false; keepOnScreen(); });
+  requestAnimationFrame(() => { floatQueued = false; menuSlide(); keepOnScreen(floatSized); floatSized = false; });
+}
+
+// ---------- ☰ out of the way (3.38) ----------
+// As I scroll down, ☰ and its badge slide off the bottom of the screen; going up a little brings them back. Always there at the top and
+// the very end of the page, and while the panel's open. Only my own scrolling sends them away (a finger, the wheel, the keys, and the
+// run-on after a flick), not a jump to a post, a pinch nor the page shifting as pictures load; any move up brings them back, whatever
+// made it. slide.y: where I last turned round, or ☰ last came or went
+const slide = { away: false, y: 0, k: 0, hand: -1e3, last: 0, mine: false };
+function menuSlide() {
+  if (!cfg.menuSlide || current === 'Office') return;
+  const vv = window.visualViewport, now = performance.now(), k = floatScale();
+  const y = vv ? vv.pageTop : window.scrollY, h = vv ? vv.height : window.innerHeight;
+  slide.mine = now - slide.hand < 400 || slide.mine && now - slide.last < 400;
+  slide.last = now;
+  if (Math.abs(k - slide.k) > .01 * k) { slide.k = k; slide.y = y; }   // zoomed: counted from here
+  slide.y = slide.away ? Math.max(slide.y, y) : slide.mine ? Math.min(slide.y, y) : y;
+  const stay = bar.style.display !== 'none' || y < 60 * k || y + h > document.documentElement.scrollHeight - 40 * k;
+  const away = !stay && (slide.away ? slide.y - y < 16 * k : y - slide.y > 40 * k);
+  if (away !== slide.away) { slide.y = y; menuAway(away); }
+}
+function menuAway(away) {
+  slide.away = away;
+  if (!away) keepOnScreen();   // it wasn't moved along while it was away
+  Object.entries({ translate: away ? '0 ' + Math.round((toggle.offsetHeight + 24) * floatScale()) + 'px' : '0px', opacity: away ? '0' : '1',
+    'pointer-events': away ? 'none' : 'auto' }).forEach(([p, v]) => toggle.style.setProperty(p, v, 'important'));
+}
+if (cfg.menuSlide) {
+  toggle.style.setProperty('transition', matchMedia('(prefers-reduced-motion: reduce)').matches ? 'none' : 'translate .2s ease-out, opacity .2s ease-out', 'important');
+  const hand = () => { slide.hand = performance.now(); };
+  ['touchmove', 'wheel'].forEach(e => document.addEventListener(e, hand, { passive: true, capture: true }));
+  document.addEventListener('keydown', e => {
+    if (/^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(e.key) && !(e.target.closest && e.target.closest('input, textarea, select, [contenteditable]'))) hand();
+  }, true);
+  // a tap isn't scrolling, so where it takes the page doesn't count
+  document.addEventListener('click', () => { slide.hand = -1e3; slide.mine = false; }, true);
+  toggle.addEventListener('focus', () => { if (slide.away && toggle.matches(':focus-visible')) menuAway(false); });   // got to with the Tab key
 }
 if (window.visualViewport) {
   visualViewport.addEventListener('resize', queueKeepOnScreen);
@@ -19171,7 +19804,7 @@ function posterInk(roots, all) {
 
 function apply() {
   const t = themes[current];
-  document.querySelectorAll('kds-score, kds-table, kds-celtic, kds-women').forEach(boardPaint);
+  document.querySelectorAll('kds-score, kds-table, kds-celtic, kds-team').forEach(boardPaint);
   style.textContent = t ? `
     html, body { background:${t[0]} !important; }
     body { padding-left:14px !important; padding-right:14px !important; }
@@ -19364,10 +19997,10 @@ multiButtons();
 multiBar();
 motmThread();
 playerThread();
-if (womenThread()) {
-  womenPanel();
-  setInterval(() => { if (!document.hidden) womenPanel(); }, 60000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) womenPanel(); });
+if (tpThread()) {
+  tpPanel();
+  setInterval(() => { if (!document.hidden) tpPanel(); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) tpPanel(); });
 }
 playerLinks();
 setTimeout(playerThreadRows, 4000);
@@ -19620,6 +20253,7 @@ if (current !== 'Original') {
 }
 document.body.append(bar, toggle);
 apply();
+menuSlide();      // (3.38) where the page opens, maybe half-way down
 keepOnScreen();   // (3.25) after the theme: both of these only look, so the page is worked out once for them
 trimAvatars();
 tightenPosts();

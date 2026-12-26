@@ -41,7 +41,8 @@ In Tampermonkey, the same thing is under **Utilities**.
 
 ## Getting started
 
-- Tap the **☰** button on the forum to open the menu.
+- Tap the **☰** button on the forum to open the menu. It slides out of the way as you scroll down and comes back as you scroll up.
+  If you're left-handed, **Settings → Taskbar** moves it to the left.
 - **Theme** changes the look: Original, Green & White, Paradise (dark green and gold), Midnight, Black, Sepia, Retro, Classic (the
   2008 board), Classic Night and Office (the forum disguised as a spreadsheet). You can also [make your own](#make-your-own-theme).
 - **Settings** turns the other features on and off. There's a search box at the top.
@@ -77,7 +78,7 @@ Most of these can be switched on or off in Settings.
 - Who's refereeing the next game, and Celtic's record with every referee since 2020
 - Squad stats, player cards, players on loan and a look at the next opponent
 - League tables with live scores, what Celtic need in Europe, other leagues and player stats
-- The women's team's fixtures, results and league table at the top of their thread
+- The women's team's and the B team's fixtures, results and league table at the top of their threads
 - Celtic news and videos in one place
 
 ### Reading threads
@@ -102,7 +103,7 @@ Most of these can be switched on or off in Settings.
 ### Other bits
 
 - Midweek and weekend fixture lists tidied up, with live scores, club badges and your own picks
-- Panels for the NFL, NBA, NHL, F1 and tennis threads
+- Panels for the NFL, NBA, NHL, F1, tennis and golf threads
 - Word swaps and highlighted words
 - A wee game called Sack the Board
 
